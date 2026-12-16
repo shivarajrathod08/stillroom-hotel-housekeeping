@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: stillroom-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stillroom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stillroom_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-stillroom}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - stillroom_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stillroom} -d ${POSTGRES_DB:-stillroom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  stillroom_pgdata:
