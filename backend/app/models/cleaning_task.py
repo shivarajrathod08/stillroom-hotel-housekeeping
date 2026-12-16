@@ -41,6 +41,11 @@ class CleaningTask(Base):
         nullable=False,
         index=True,
     )
+    cleaner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cleaners.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     task_type: Mapped[TaskType] = mapped_column(
         Enum(
             TaskType,
