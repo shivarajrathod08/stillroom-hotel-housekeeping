@@ -2,10 +2,12 @@ from sqlalchemy.orm import Session
 
 from app.db.seed import seed_rooms
 from app.domain.enums import RoomStatus
+from app.models.cleaning_task import CleaningTask
 from app.models.room import Room
 
 
 def test_seed_rooms_creates_ten_rooms_including_101_102_103(db_session: Session):
+    db_session.query(CleaningTask).delete()
     db_session.query(Room).delete()
     db_session.flush()
 
@@ -23,6 +25,7 @@ def test_seed_rooms_creates_ten_rooms_including_101_102_103(db_session: Session)
 def test_seed_rooms_is_idempotent_and_preserves_existing_state(
     db_session: Session,
 ):
+    db_session.query(CleaningTask).delete()
     db_session.query(Room).delete()
     db_session.flush()
 
