@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     database_url: str = (
-        "postgresql+psycopg://stillroom:stillroom_dev_password@localhost:5432/stillroom"
+        "postgresql+psycopg://stillroom:stillroom_dev_password@localhost:5433/stillroom"
     )
     cors_origins: str = "http://localhost:5173"
     environment: str = "development"
