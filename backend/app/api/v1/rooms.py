@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.repositories.cleaning_task_repository import CleaningTaskRepository
 from app.repositories.room_repository import RoomRepository
-from app.schemas.room import RoomResponse
+from app.schemas.cleaning_task import CleaningTaskResponse
+from app.schemas.room import CheckoutResponse, RoomResponse
 from app.services.room_service import RoomService
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -31,10 +32,13 @@ def get_room(
     return RoomResponse.model_validate(room)
 
 
-@router.post("/{room_id}/checkout", response_model=RoomResponse)
+@router.post("/{room_id}/checkout", response_model=CheckoutResponse)
 def checkout_room(
     room_id: int,
     room_service: RoomService = Depends(get_room_service),
-) -> RoomResponse:
+) -> CheckoutResponse:
     result = room_service.checkout_room(room_id)
-    return RoomResponse.model_validate(result.room)
+    return CheckoutResponse(
+        room=RoomResponse.model_validate(result.room),
+        task=CleaningTaskResponse.model_validate(result.task),
+    )

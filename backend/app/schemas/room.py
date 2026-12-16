@@ -3,6 +3,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict
 
 from app.domain.enums import RoomStatus
+from app.schemas.cleaning_task import CleaningTaskResponse
 
 
 class RoomResponse(BaseModel):
@@ -14,3 +15,8 @@ class RoomResponse(BaseModel):
     arrival_date: date | None
     created_at: datetime
     updated_at: datetime
+
+
+class CheckoutResponse(BaseModel):
+    room: RoomResponse
+    task: CleaningTaskResponse
