@@ -1,4 +1,5 @@
 from app.core.database import Base
+from app.models.cleaning_task import CleaningTask
 from app.models.room import Room
 
-__all__ = ["Base", "Room"]
+__all__ = ["Base", "CleaningTask", "Room"]
