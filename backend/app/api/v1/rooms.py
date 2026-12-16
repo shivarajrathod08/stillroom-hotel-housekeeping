@@ -28,3 +28,12 @@ def get_room(
 ) -> RoomResponse:
     room = room_service.get_room(room_id)
     return RoomResponse.model_validate(room)
+
+
+@router.post("/{room_id}/checkout", response_model=RoomResponse)
+def checkout_room(
+    room_id: int,
+    room_service: RoomService = Depends(get_room_service),
+) -> RoomResponse:
+    room = room_service.checkout_room(room_id)
+    return RoomResponse.model_validate(room)
