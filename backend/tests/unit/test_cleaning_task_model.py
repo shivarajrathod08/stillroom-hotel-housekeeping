@@ -21,6 +21,7 @@ def test_cleaning_task_entity_holds_required_fields():
     now = datetime.now(timezone.utc)
     task = CleaningTask(
         room_id=1,
+        cleaner_id=None,
         task_type=TaskType.CHECKOUT_CLEAN,
         status=TaskStatus.PENDING,
         created_at=now,
@@ -29,6 +30,7 @@ def test_cleaning_task_entity_holds_required_fields():
     )
 
     assert task.room_id == 1
+    assert task.cleaner_id is None
     assert task.task_type == TaskType.CHECKOUT_CLEAN
     assert task.status == TaskStatus.PENDING
     assert task.created_at == now
