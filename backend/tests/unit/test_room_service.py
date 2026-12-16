@@ -4,10 +4,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.core.exceptions import InvalidRoomTransitionError, RoomNotFoundError
-from app.domain.enums import RoomStatus
+from app.domain.enums import RoomStatus, TaskStatus, TaskType
+from app.models.cleaning_task import CleaningTask
 from app.models.room import Room
+from app.repositories.cleaning_task_repository import CleaningTaskRepository
 from app.repositories.room_repository import RoomRepository
-from app.services.room_service import RoomService
+from app.services.room_service import CheckoutResult, RoomService
 
 
 def build_room(
@@ -27,82 +29,93 @@ def build_room(
     )
 
 
+def build_service() -> tuple[RoomService, MagicMock, MagicMock]:
+    room_repository = MagicMock(spec=RoomRepository)
+    task_repository = MagicMock(spec=CleaningTaskRepository)
+    task_repository.save.side_effect = lambda task: task
+    service = RoomService(room_repository, task_repository)
+    return service, room_repository, task_repository
+
+
 def test_list_rooms_returns_rooms_from_repository():
-    repository = MagicMock(spec=RoomRepository)
+    service, room_repository, _ = build_service()
     expected = [
         build_room(1, "101", RoomStatus.OCCUPIED),
         build_room(2, "102", RoomStatus.DIRTY, date(2027, 1, 10)),
     ]
-    repository.list_all.return_value = expected
-    service = RoomService(repository)
+    room_repository.list_all.return_value = expected
 
     result = service.list_rooms()
 
     assert result == expected
-    repository.list_all.assert_called_once_with()
+    room_repository.list_all.assert_called_once_with()
 
 
 def test_get_room_returns_matching_room():
-    repository = MagicMock(spec=RoomRepository)
+    service, room_repository, _ = build_service()
     expected = build_room(1, "101", RoomStatus.OCCUPIED)
-    repository.get_by_id.return_value = expected
-    service = RoomService(repository)
+    room_repository.get_by_id.return_value = expected
 
     result = service.get_room(1)
 
     assert result == expected
-    repository.get_by_id.assert_called_once_with(1)
+    room_repository.get_by_id.assert_called_once_with(1)
 
 
 def test_get_room_raises_not_found_when_missing():
-    repository = MagicMock(spec=RoomRepository)
-    repository.get_by_id.return_value = None
-    service = RoomService(repository)
+    service, room_repository, _ = build_service()
+    room_repository.get_by_id.return_value = None
 
     with pytest.raises(RoomNotFoundError) as exc_info:
         service.get_room(999)
 
     assert exc_info.value.code == "ROOM_NOT_FOUND"
     assert exc_info.value.status_code == 404
-    repository.get_by_id.assert_called_once_with(999)
+    room_repository.get_by_id.assert_called_once_with(999)
 
 
-def test_checkout_occupied_room_transitions_to_dirty_and_commits():
-    repository = MagicMock(spec=RoomRepository)
+def test_checkout_occupied_room_transitions_to_dirty_and_creates_task():
+    service, room_repository, task_repository = build_service()
     room = build_room(1, "101", RoomStatus.OCCUPIED)
     original_updated_at = room.updated_at
-    repository.get_by_id.return_value = room
-    service = RoomService(repository)
+    room_repository.get_by_id.return_value = room
 
-    updated = service.checkout_room(1)
+    result = service.checkout_room(1)
 
-    assert updated.status == RoomStatus.DIRTY
-    assert updated.updated_at >= original_updated_at
-    assert updated.updated_at.tzinfo is not None
-    repository.save.assert_called_once_with(room)
-    repository.commit.assert_called_once_with()
+    assert isinstance(result, CheckoutResult)
+    assert result.room.status == RoomStatus.DIRTY
+    assert result.room.updated_at >= original_updated_at
+    assert result.room.updated_at.tzinfo is not None
+    assert isinstance(result.task, CleaningTask)
+    assert result.task.room_id == 1
+    assert result.task.task_type == TaskType.CHECKOUT_CLEAN
+    assert result.task.status == TaskStatus.PENDING
+    room_repository.save.assert_called_once_with(room)
+    task_repository.save.assert_called_once()
+    room_repository.commit.assert_called_once_with()
 
 
-def test_checkout_missing_room_raises_not_found():
-    repository = MagicMock(spec=RoomRepository)
-    repository.get_by_id.return_value = None
-    service = RoomService(repository)
+def test_checkout_missing_room_raises_not_found_without_creating_task():
+    service, room_repository, task_repository = build_service()
+    room_repository.get_by_id.return_value = None
 
     with pytest.raises(RoomNotFoundError) as exc_info:
         service.checkout_room(999)
 
     assert exc_info.value.code == "ROOM_NOT_FOUND"
     assert exc_info.value.status_code == 404
-    repository.save.assert_not_called()
-    repository.commit.assert_not_called()
+    room_repository.save.assert_not_called()
+    task_repository.save.assert_not_called()
+    room_repository.commit.assert_not_called()
 
 
 @pytest.mark.parametrize("initial_status", [RoomStatus.DIRTY, RoomStatus.READY])
-def test_checkout_non_occupied_room_raises_conflict(initial_status: RoomStatus):
-    repository = MagicMock(spec=RoomRepository)
+def test_checkout_non_occupied_room_raises_conflict_without_creating_task(
+    initial_status: RoomStatus,
+):
+    service, room_repository, task_repository = build_service()
     room = build_room(2, "102", initial_status)
-    repository.get_by_id.return_value = room
-    service = RoomService(repository)
+    room_repository.get_by_id.return_value = room
 
     with pytest.raises(InvalidRoomTransitionError) as exc_info:
         service.checkout_room(2)
@@ -110,20 +123,35 @@ def test_checkout_non_occupied_room_raises_conflict(initial_status: RoomStatus):
     assert exc_info.value.code == "INVALID_ROOM_TRANSITION"
     assert exc_info.value.status_code == 409
     assert room.status == initial_status
-    repository.save.assert_not_called()
-    repository.commit.assert_not_called()
+    room_repository.save.assert_not_called()
+    task_repository.save.assert_not_called()
+    room_repository.commit.assert_not_called()
 
 
-def test_checkout_rolls_back_transaction_when_persistence_fails():
-    repository = MagicMock(spec=RoomRepository)
+def test_checkout_rolls_back_transaction_when_task_creation_fails():
+    service, room_repository, task_repository = build_service()
     room = build_room(1, "101", RoomStatus.OCCUPIED)
-    repository.get_by_id.return_value = room
-    repository.commit.side_effect = RuntimeError("db failure")
-    service = RoomService(repository)
+    room_repository.get_by_id.return_value = room
+    task_repository.save.side_effect = RuntimeError("task failure")
 
     with pytest.raises(RuntimeError):
         service.checkout_room(1)
 
-    repository.save.assert_called_once_with(room)
-    repository.rollback.assert_called_once_with()
+    room_repository.save.assert_called_once_with(room)
+    task_repository.save.assert_called_once()
+    room_repository.commit.assert_not_called()
+    room_repository.rollback.assert_called_once_with()
 
+
+def test_checkout_rolls_back_transaction_when_commit_fails():
+    service, room_repository, task_repository = build_service()
+    room = build_room(1, "101", RoomStatus.OCCUPIED)
+    room_repository.get_by_id.return_value = room
+    room_repository.commit.side_effect = RuntimeError("commit failure")
+
+    with pytest.raises(RuntimeError):
+        service.checkout_room(1)
+
+    room_repository.save.assert_called_once_with(room)
+    task_repository.save.assert_called_once()
+    room_repository.rollback.assert_called_once_with()
