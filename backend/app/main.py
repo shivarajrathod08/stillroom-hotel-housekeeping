@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.cleaners import router as cleaners_router
 from app.api.v1.health import router as health_router
 from app.api.v1.rooms import router as rooms_router
+from app.api.v1.tasks import router as tasks_router
 from app.core.config import get_settings
 from app.core.error_handlers import register_exception_handlers
 
@@ -20,6 +22,8 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(rooms_router, prefix="/api/v1")
+    application.include_router(cleaners_router, prefix="/api/v1")
+    application.include_router(tasks_router, prefix="/api/v1")
     return application
 
 
