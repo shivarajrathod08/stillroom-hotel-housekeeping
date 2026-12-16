@@ -20,3 +20,12 @@ class RoomNotFoundError(AppError):
             code="ROOM_NOT_FOUND",
             status_code=404,
         )
+
+
+class InvalidRoomTransitionError(AppError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            message=message,
+            code="INVALID_ROOM_TRANSITION",
+            status_code=409,
+        )

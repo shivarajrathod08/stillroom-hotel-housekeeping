@@ -15,3 +15,15 @@ class RoomRepository:
     def get_by_id(self, room_id: int) -> Room | None:
         statement = select(Room).where(Room.id == room_id)
         return self.db.scalar(statement)
+
+    def save(self, room: Room) -> Room:
+        self.db.add(room)
+        self.db.flush()
+        self.db.refresh(room)
+        return room
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def rollback(self) -> None:
+        self.db.rollback()
