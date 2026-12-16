@@ -43,3 +43,13 @@ def test_health_returns_503_when_database_is_disconnected():
 
     assert response.status_code == 503
     assert response.json() == {"status": "degraded", "database": "disconnected"}
+
+
+def test_health_connects_to_real_postgresql_database():
+    app.dependency_overrides.clear()
+    client = TestClient(app)
+    response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "connected"}
+
