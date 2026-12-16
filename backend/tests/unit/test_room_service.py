@@ -113,3 +113,17 @@ def test_checkout_non_occupied_room_raises_conflict(initial_status: RoomStatus):
     repository.save.assert_not_called()
     repository.commit.assert_not_called()
 
+
+def test_checkout_rolls_back_transaction_when_persistence_fails():
+    repository = MagicMock(spec=RoomRepository)
+    room = build_room(1, "101", RoomStatus.OCCUPIED)
+    repository.get_by_id.return_value = room
+    repository.commit.side_effect = RuntimeError("db failure")
+    service = RoomService(repository)
+
+    with pytest.raises(RuntimeError):
+        service.checkout_room(1)
+
+    repository.save.assert_called_once_with(room)
+    repository.rollback.assert_called_once_with()
+

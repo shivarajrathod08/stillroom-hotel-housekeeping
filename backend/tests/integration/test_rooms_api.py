@@ -11,6 +11,11 @@ from app.main import app
 from app.models.room import Room
 
 
+def reset_rooms(db_session: Session) -> None:
+    db_session.query(Room).delete()
+    db_session.flush()
+
+
 @pytest.fixture
 def api_client(db_session: Session) -> Generator[TestClient, None, None]:
     def override_get_db() -> Generator[Session, None, None]:
@@ -27,8 +32,7 @@ def test_list_rooms_returns_empty_list_when_database_has_no_rooms(
     api_client: TestClient,
     db_session: Session,
 ):
-    db_session.query(Room).delete()
-    db_session.flush()
+    reset_rooms(db_session)
 
     response = api_client.get("/api/v1/rooms")
 
@@ -40,8 +44,7 @@ def test_list_rooms_returns_all_statuses_sorted_by_room_number(
     api_client: TestClient,
     db_session: Session,
 ):
-    db_session.query(Room).delete()
-    db_session.flush()
+    reset_rooms(db_session)
 
     rooms = [
         Room(room_number="103", status=RoomStatus.READY),
@@ -75,8 +78,7 @@ def test_get_room_by_id_returns_serialized_room(
     api_client: TestClient,
     db_session: Session,
 ):
-    db_session.query(Room).delete()
-    db_session.flush()
+    reset_rooms(db_session)
 
     room = Room(
         room_number="205",
@@ -117,8 +119,7 @@ def test_checkout_occupied_room_updates_status_to_dirty_and_persists(
     api_client: TestClient,
     db_session: Session,
 ):
-    db_session.query(Room).delete()
-    db_session.flush()
+    reset_rooms(db_session)
 
     initial_timestamp = datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc)
     room = Room(
@@ -164,8 +165,7 @@ def test_checkout_invalid_status_returns_409_without_modifying_room(
     db_session: Session,
     initial_status: RoomStatus,
 ):
-    db_session.query(Room).delete()
-    db_session.flush()
+    reset_rooms(db_session)
 
     initial_timestamp = datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc)
     room = Room(
@@ -188,4 +188,3 @@ def test_checkout_invalid_status_returns_409_without_modifying_room(
     refreshed = db_session.query(Room).filter_by(id=room.id).one()
     assert refreshed.status == initial_status
     assert refreshed.updated_at == initial_timestamp
-
