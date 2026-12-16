@@ -8,6 +8,10 @@ class CleaningTaskRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
+    def get_by_id(self, task_id: int) -> CleaningTask | None:
+        statement = select(CleaningTask).where(CleaningTask.id == task_id)
+        return self.db.scalar(statement)
+
     def save(self, task: CleaningTask) -> CleaningTask:
         self.db.add(task)
         self.db.flush()
@@ -21,3 +25,9 @@ class CleaningTaskRepository:
             .order_by(CleaningTask.id.asc())
         )
         return list(self.db.scalars(statement).all())
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def rollback(self) -> None:
+        self.db.rollback()
