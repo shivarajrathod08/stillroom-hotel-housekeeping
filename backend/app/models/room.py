@@ -18,6 +18,10 @@ class Room(Base):
             "length(trim(room_number)) > 0",
             name="ck_rooms_room_number_not_empty",
         ),
+        CheckConstraint(
+            "status IN ('OCCUPIED', 'DIRTY', 'READY')",
+            name="ck_rooms_status_valid",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
