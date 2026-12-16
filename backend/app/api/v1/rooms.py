@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.repositories.cleaning_task_repository import CleaningTaskRepository
 from app.repositories.room_repository import RoomRepository
 from app.schemas.room import RoomResponse
 from app.services.room_service import RoomService
@@ -10,7 +11,7 @@ router = APIRouter(prefix="/rooms", tags=["rooms"])
 
 
 def get_room_service(db: Session = Depends(get_db)) -> RoomService:
-    return RoomService(RoomRepository(db))
+    return RoomService(RoomRepository(db), CleaningTaskRepository(db))
 
 
 @router.get("", response_model=list[RoomResponse])
@@ -35,5 +36,5 @@ def checkout_room(
     room_id: int,
     room_service: RoomService = Depends(get_room_service),
 ) -> RoomResponse:
-    room = room_service.checkout_room(room_id)
-    return RoomResponse.model_validate(room)
+    result = room_service.checkout_room(room_id)
+    return RoomResponse.model_validate(result.room)
