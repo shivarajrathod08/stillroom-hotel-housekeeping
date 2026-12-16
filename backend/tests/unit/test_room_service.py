@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.core.exceptions import RoomNotFoundError
+from app.core.exceptions import InvalidRoomTransitionError, RoomNotFoundError
 from app.domain.enums import RoomStatus
 from app.models.room import Room
 from app.repositories.room_repository import RoomRepository
@@ -65,3 +65,51 @@ def test_get_room_raises_not_found_when_missing():
     assert exc_info.value.code == "ROOM_NOT_FOUND"
     assert exc_info.value.status_code == 404
     repository.get_by_id.assert_called_once_with(999)
+
+
+def test_checkout_occupied_room_transitions_to_dirty_and_commits():
+    repository = MagicMock(spec=RoomRepository)
+    room = build_room(1, "101", RoomStatus.OCCUPIED)
+    original_updated_at = room.updated_at
+    repository.get_by_id.return_value = room
+    service = RoomService(repository)
+
+    updated = service.checkout_room(1)
+
+    assert updated.status == RoomStatus.DIRTY
+    assert updated.updated_at >= original_updated_at
+    assert updated.updated_at.tzinfo is not None
+    repository.save.assert_called_once_with(room)
+    repository.commit.assert_called_once_with()
+
+
+def test_checkout_missing_room_raises_not_found():
+    repository = MagicMock(spec=RoomRepository)
+    repository.get_by_id.return_value = None
+    service = RoomService(repository)
+
+    with pytest.raises(RoomNotFoundError) as exc_info:
+        service.checkout_room(999)
+
+    assert exc_info.value.code == "ROOM_NOT_FOUND"
+    assert exc_info.value.status_code == 404
+    repository.save.assert_not_called()
+    repository.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("initial_status", [RoomStatus.DIRTY, RoomStatus.READY])
+def test_checkout_non_occupied_room_raises_conflict(initial_status: RoomStatus):
+    repository = MagicMock(spec=RoomRepository)
+    room = build_room(2, "102", initial_status)
+    repository.get_by_id.return_value = room
+    service = RoomService(repository)
+
+    with pytest.raises(InvalidRoomTransitionError) as exc_info:
+        service.checkout_room(2)
+
+    assert exc_info.value.code == "INVALID_ROOM_TRANSITION"
+    assert exc_info.value.status_code == 409
+    assert room.status == initial_status
+    repository.save.assert_not_called()
+    repository.commit.assert_not_called()
+
