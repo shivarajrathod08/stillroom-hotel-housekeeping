@@ -146,3 +146,21 @@ class AIInterpretationInvalidError(AppError):
             code="AI_INTERPRETATION_INVALID",
             status_code=502,
         )
+
+
+class InvalidGuestRequestTransitionError(AppError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            message=message,
+            code="INVALID_GUEST_REQUEST_TRANSITION",
+            status_code=409,
+        )
+
+
+class InvalidClarificationQuestionError(AppError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            message=message,
+            code="VALIDATION_ERROR",
+            status_code=422,
+        )

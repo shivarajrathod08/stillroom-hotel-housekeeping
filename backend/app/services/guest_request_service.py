@@ -9,19 +9,43 @@ from app.core.exceptions import (
     GuestRequestAlreadyInterpretedError,
     GuestRequestAlreadyReviewedError,
     GuestRequestNotFoundError,
+    InvalidClarificationQuestionError,
+    InvalidGuestRequestTransitionError,
     RoomNotFoundError,
 )
-from app.domain.enums import CleaningPreference, GuestRequestStatus
+from app.domain.enums import (
+    CleaningPreference,
+    GuestRequestStatus,
+    ReviewDecision,
+)
 from app.integrations.llm_provider import (
     LLMRateLimitError,
     LLMProvider,
     UnconfiguredLLMProvider,
 )
-from app.models.guest_request import GuestRequest
+from app.models.guest_request import (
+    MAX_CLARIFICATION_QUESTION_LENGTH,
+    GuestRequest,
+)
 from app.models.room import utc_now
 from app.repositories.guest_request_repository import GuestRequestRepository
 from app.repositories.room_repository import RoomRepository
 from app.schemas.guest_request import GuestRequestInterpretation
+
+ALLOWED_DECISION_TRANSITIONS: dict[
+    GuestRequestStatus,
+    dict[ReviewDecision, GuestRequestStatus],
+] = {
+    GuestRequestStatus.PENDING_REVIEW: {
+        ReviewDecision.APPROVE: GuestRequestStatus.APPROVED,
+        ReviewDecision.REJECT: GuestRequestStatus.REJECTED,
+        ReviewDecision.NEEDS_CLARIFICATION: GuestRequestStatus.NEEDS_CLARIFICATION,
+    },
+    GuestRequestStatus.NEEDS_CLARIFICATION: {
+        ReviewDecision.APPROVE: GuestRequestStatus.APPROVED,
+        ReviewDecision.REJECT: GuestRequestStatus.REJECTED,
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -117,6 +141,49 @@ class GuestRequestService:
         guest_request.reviewed_at = now
         guest_request.updated_at = now
         return self._persist(guest_request)
+
+    def decide_guest_request(
+        self,
+        request_id: int,
+        decision: ReviewDecision,
+        clarification_question: str | None = None,
+        staff_notes: str | None = None,
+    ) -> GuestRequest:
+        locked_request = self.guest_request_repository.get_by_id_for_update(request_id)
+        if locked_request is None:
+            self.guest_request_repository.rollback()
+            raise GuestRequestNotFoundError(request_id)
+        allowed_for_status = ALLOWED_DECISION_TRANSITIONS.get(locked_request.status, {})
+        target_status = allowed_for_status.get(decision)
+        if target_status is None:
+            self.guest_request_repository.rollback()
+            raise InvalidGuestRequestTransitionError(
+                f"Cannot apply decision {decision.value} to guest request {request_id} in status {locked_request.status.value}."
+            )
+        normalized_question = (
+            clarification_question.strip()
+            if clarification_question is not None
+            else None
+        )
+        if decision == ReviewDecision.NEEDS_CLARIFICATION:
+            if not normalized_question:
+                self.guest_request_repository.rollback()
+                raise InvalidClarificationQuestionError(
+                    "clarification_question is required when decision is NEEDS_CLARIFICATION."
+                )
+            if len(normalized_question) > MAX_CLARIFICATION_QUESTION_LENGTH:
+                self.guest_request_repository.rollback()
+                raise InvalidClarificationQuestionError(
+                    f"clarification_question must be at most {MAX_CLARIFICATION_QUESTION_LENGTH} characters."
+                )
+            locked_request.clarification_question = normalized_question
+        now = utc_now()
+        locked_request.review_decision = decision
+        locked_request.status = target_status
+        locked_request.staff_notes = staff_notes
+        locked_request.reviewed_at = now
+        locked_request.updated_at = now
+        return self._persist(locked_request)
 
     def _invoke_provider(self, original_text: str) -> str:
         try:
