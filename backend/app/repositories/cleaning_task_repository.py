@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.enums import TaskStatus
 from app.models.cleaning_task import CleaningTask
 
 
@@ -10,6 +11,13 @@ class CleaningTaskRepository:
 
     def get_by_id(self, task_id: int) -> CleaningTask | None:
         statement = select(CleaningTask).where(CleaningTask.id == task_id)
+        return self.db.scalar(statement)
+
+    def get_active_by_room_id(self, room_id: int) -> CleaningTask | None:
+        statement = select(CleaningTask).where(
+            CleaningTask.room_id == room_id,
+            CleaningTask.status != TaskStatus.COMPLETED,
+        )
         return self.db.scalar(statement)
 
     def save(self, task: CleaningTask) -> CleaningTask:

@@ -173,3 +173,12 @@ class BookingEventConflictError(AppError):
             code="BOOKING_EVENT_CONFLICT",
             status_code=409,
         )
+
+
+class ActiveTaskExistsError(AppError):
+    def __init__(self, room_number: str) -> None:
+        super().__init__(
+            message=f"Room {room_number} already has an active cleaning task.",
+            code="ACTIVE_TASK_ALREADY_EXISTS",
+            status_code=409,
+        )

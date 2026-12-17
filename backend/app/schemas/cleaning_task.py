@@ -18,6 +18,18 @@ class CleaningTaskResponse(BaseModel):
     completed_at: datetime | None
 
 
+class CreateCleaningTaskRequest(BaseModel):
+    room_id: int = Field(gt=0)
+    task_type: TaskType = TaskType.CHECKOUT_CLEAN
+
+    @field_validator("room_id", mode="before")
+    @classmethod
+    def reject_boolean_room_id(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("room_id must be a positive integer")
+        return value
+
+
 class AssignCleanerRequest(BaseModel):
     cleaner_id: int = Field(gt=0)
 

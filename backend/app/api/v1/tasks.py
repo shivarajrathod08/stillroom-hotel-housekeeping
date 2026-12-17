@@ -1,13 +1,17 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.repositories.cleaner_repository import CleanerRepository
 from app.repositories.cleaning_task_repository import CleaningTaskRepository
 from app.repositories.room_repository import RoomRepository
-from app.schemas.cleaning_task import AssignCleanerRequest, CleaningTaskResponse
+from app.schemas.cleaning_task import (
+    AssignCleanerRequest,
+    CleaningTaskResponse,
+    CreateCleaningTaskRequest,
+)
 from app.schemas.error import ErrorResponse
 from app.schemas.room import RoomResponse, TaskCompletionResponse
 from app.services.task_service import TaskService
@@ -21,6 +25,30 @@ def get_task_service(db: Session = Depends(get_db)) -> TaskService:
         CleanerRepository(db),
         RoomRepository(db),
     )
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=CleaningTaskResponse,
+    responses={
+        400: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def create_cleaning_task(
+    payload: CreateCleaningTaskRequest,
+    task_service: TaskService = Depends(get_task_service),
+) -> CleaningTaskResponse:
+    task = task_service.create_task(
+        room_id=payload.room_id,
+        task_type=payload.task_type,
+    )
+    return CleaningTaskResponse.model_validate(task)
 
 
 @router.patch(
