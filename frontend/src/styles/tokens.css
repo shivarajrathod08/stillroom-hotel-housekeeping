@@ -1,0 +1,54 @@
+:root {
+  --sr-bg-canvas: #faf9f6;
+  --sr-bg-surface: #ffffff;
+  --sr-bg-muted: #f3f1ec;
+  --sr-border-subtle: #e5e2dc;
+
+  --sr-text-primary: #1c1917;
+  --sr-text-secondary: #57534e;
+
+  --sr-action-primary: #1f4e5f;
+  --sr-action-primary-hover: #173b48;
+  --sr-action-primary-text: #ffffff;
+  --sr-secondary-slate: #365371;
+  --sr-tertiary-sage: #2e6f40;
+
+  --sr-status-ready-text: #2e6f40;
+  --sr-status-ready-bg: #ebf5ee;
+  --sr-status-ready-border: #b8dec5;
+
+  --sr-status-dirty-text: #9a5b13;
+  --sr-status-dirty-bg: #fef5e7;
+  --sr-status-dirty-border: #f3d39e;
+
+  --sr-status-occupied-text: #365371;
+  --sr-status-occupied-bg: #eef3f8;
+  --sr-status-occupied-border: #c5d5e4;
+
+  --sr-status-error-text: #9f2b2b;
+  --sr-status-error-bg: #fdf0f0;
+  --sr-status-error-border: #f1c4c4;
+
+  --sr-font-headline: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sr-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --sr-space-1: 4px;
+  --sr-space-2: 8px;
+  --sr-space-4: 16px;
+  --sr-space-6: 24px;
+  --sr-space-8: 32px;
+  --sr-gutter-mobile: 16px;
+  --sr-gutter-desktop: 24px;
+
+  --sr-radius-control: 8px;
+  --sr-radius-sheet: 16px;
+  --sr-radius-pill: 9999px;
+
+  --sr-touch-min: 44px;
+  --sr-touch-primary: 48px;
+
+  --sr-border-width: 1px;
+  --sr-elevation-none: none;
+  --sr-elevation-sheet: 0 -4px 16px rgba(28, 25, 23, 0.08);
+  --sr-focus-ring: 0 0 0 2px #faf9f6, 0 0 0 4px #1f4e5f;
+}
