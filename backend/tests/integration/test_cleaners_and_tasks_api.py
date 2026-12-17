@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -11,6 +12,7 @@ from app.main import app
 from app.models.cleaner import Cleaner
 from app.models.cleaning_task import CleaningTask
 from app.models.room import Room
+from app.repositories.room_repository import RoomRepository
 
 
 def reset_operational_tables(db_session: Session) -> None:
@@ -249,3 +251,230 @@ def test_assign_cleaner_rejects_invalid_payload_with_422(api_client: TestClient)
     )
 
     assert response.status_code == 422
+
+
+def test_complete_assigned_pending_task_updates_task_and_room_atomically(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    old_timestamp = datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc)
+    room = Room(
+        room_number="101",
+        status=RoomStatus.DIRTY,
+        created_at=old_timestamp,
+        updated_at=old_timestamp,
+    )
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+    task = CleaningTask(
+        room_id=room.id,
+        cleaner_id=cleaner.id,
+        task_type=TaskType.CHECKOUT_CLEAN,
+        status=TaskStatus.PENDING,
+        created_at=old_timestamp,
+        updated_at=old_timestamp,
+    )
+    db_session.add(task)
+    db_session.flush()
+
+    response = api_client.post(f"/api/v1/tasks/{task.id}/complete")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["task"]["id"] == task.id
+    assert body["task"]["status"] == "COMPLETED"
+    assert body["task"]["cleaner_id"] == cleaner.id
+    completed_at = datetime.fromisoformat(body["task"]["completed_at"])
+    task_updated_at = datetime.fromisoformat(body["task"]["updated_at"])
+    assert completed_at.tzinfo is not None
+    assert task_updated_at > old_timestamp
+    assert task_updated_at.tzinfo is not None
+    assert body["room"]["id"] == room.id
+    assert body["room"]["status"] == "READY"
+    room_updated_at = datetime.fromisoformat(body["room"]["updated_at"])
+    assert room_updated_at > old_timestamp
+    assert room_updated_at.tzinfo is not None
+
+    db_session.expire_all()
+    refreshed_task = db_session.query(CleaningTask).filter_by(id=task.id).one()
+    refreshed_room = db_session.query(Room).filter_by(id=room.id).one()
+    assert refreshed_task.status == TaskStatus.COMPLETED
+    assert refreshed_task.completed_at is not None
+    assert refreshed_task.completed_at.tzinfo is not None
+    assert refreshed_task.updated_at.tzinfo is not None
+    assert refreshed_room.status == RoomStatus.READY
+
+
+def test_complete_task_returns_404_for_missing_task(api_client: TestClient):
+    response = api_client.post("/api/v1/tasks/999999/complete")
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {
+            "code": "TASK_NOT_FOUND",
+            "message": "Cleaning task 999999 was not found.",
+            "details": [],
+        }
+    }
+
+
+def test_complete_task_returns_409_for_unassigned_task(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.DIRTY)
+    db_session.add(room)
+    db_session.flush()
+    task = CleaningTask(
+        room_id=room.id,
+        cleaner_id=None,
+        task_type=TaskType.CHECKOUT_CLEAN,
+        status=TaskStatus.PENDING,
+    )
+    db_session.add(task)
+    db_session.flush()
+
+    response = api_client.post(f"/api/v1/tasks/{task.id}/complete")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "TASK_NOT_ASSIGNED"
+    db_session.expire_all()
+    assert db_session.query(CleaningTask).filter_by(id=task.id).one().status == TaskStatus.PENDING
+    assert db_session.query(Room).filter_by(id=room.id).one().status == RoomStatus.DIRTY
+
+
+def test_complete_task_returns_409_when_already_completed(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.DIRTY)
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+    task = CleaningTask(
+        room_id=room.id,
+        cleaner_id=cleaner.id,
+        task_type=TaskType.CHECKOUT_CLEAN,
+        status=TaskStatus.PENDING,
+    )
+    db_session.add(task)
+    db_session.flush()
+
+    first_response = api_client.post(f"/api/v1/tasks/{task.id}/complete")
+    second_response = api_client.post(f"/api/v1/tasks/{task.id}/complete")
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 409
+    assert second_response.json()["error"]["code"] == "TASK_ALREADY_COMPLETED"
+
+
+def test_complete_task_returns_409_for_in_progress_task(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.DIRTY)
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+    task = CleaningTask(
+        room_id=room.id,
+        cleaner_id=cleaner.id,
+        task_type=TaskType.CHECKOUT_CLEAN,
+        status=TaskStatus.IN_PROGRESS,
+    )
+    db_session.add(task)
+    db_session.flush()
+
+    response = api_client.post(f"/api/v1/tasks/{task.id}/complete")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_TASK_TRANSITION"
+    db_session.expire_all()
+    assert db_session.query(Room).filter_by(id=room.id).one().status == RoomStatus.DIRTY
+
+
+def test_complete_task_rolls_back_when_room_persistence_fails(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="104", status=RoomStatus.DIRTY)
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+    task = CleaningTask(
+        room_id=room.id,
+        cleaner_id=cleaner.id,
+        task_type=TaskType.CHECKOUT_CLEAN,
+        status=TaskStatus.PENDING,
+    )
+    db_session.add(task)
+    db_session.commit()
+    room_id = room.id
+    task_id = task.id
+
+    def failing_room_save(self: RoomRepository, item: Room) -> Room:
+        raise SQLAlchemyError("simulated room save failure")
+
+    monkeypatch.setattr(RoomRepository, "save", failing_room_save)
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        response = client.post(f"/api/v1/tasks/{task_id}/complete")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    db_session.expire_all()
+    refreshed_task = db_session.query(CleaningTask).filter_by(id=task_id).one()
+    refreshed_room = db_session.query(Room).filter_by(id=room_id).one()
+    assert refreshed_task.status == TaskStatus.PENDING
+    assert refreshed_task.completed_at is None
+    assert refreshed_room.status == RoomStatus.DIRTY
+
+
+def test_completed_task_permits_new_active_task_for_room(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="105", status=RoomStatus.OCCUPIED)
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+
+    checkout_one = api_client.post(f"/api/v1/rooms/{room.id}/checkout")
+    assert checkout_one.status_code == 200
+    first_task_id = checkout_one.json()["task"]["id"]
+
+    assign_one = api_client.patch(
+        f"/api/v1/tasks/{first_task_id}/assign",
+        json={"cleaner_id": cleaner.id},
+    )
+    assert assign_one.status_code == 200
+
+    complete_one = api_client.post(f"/api/v1/tasks/{first_task_id}/complete")
+    assert complete_one.status_code == 200
+    assert complete_one.json()["room"]["status"] == "READY"
+
+    refreshed_room = db_session.query(Room).filter_by(id=room.id).one()
+    refreshed_room.status = RoomStatus.OCCUPIED
+    db_session.flush()
+
+    checkout_two = api_client.post(f"/api/v1/rooms/{room.id}/checkout")
+    assert checkout_two.status_code == 200
+    second_task_id = checkout_two.json()["task"]["id"]
+    assert second_task_id != first_task_id
+    assert (
+        db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 2
+    )
+
