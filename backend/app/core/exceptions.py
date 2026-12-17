@@ -74,3 +74,21 @@ class TaskAlreadyAssignedError(AppError):
             code="TASK_ALREADY_ASSIGNED",
             status_code=409,
         )
+
+
+class TaskAlreadyCompletedError(AppError):
+    def __init__(self, task_id: int) -> None:
+        super().__init__(
+            message=f"Cleaning task {task_id} is already completed.",
+            code="TASK_ALREADY_COMPLETED",
+            status_code=409,
+        )
+
+
+class TaskNotAssignedError(AppError):
+    def __init__(self, task_id: int) -> None:
+        super().__init__(
+            message=f"Cleaning task {task_id} must be assigned to an active cleaner before completion.",
+            code="TASK_NOT_ASSIGNED",
+            status_code=409,
+        )

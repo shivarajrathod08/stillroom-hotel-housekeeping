@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.repositories.cleaner_repository import CleanerRepository
 from app.repositories.cleaning_task_repository import CleaningTaskRepository
+from app.repositories.room_repository import RoomRepository
 from app.schemas.cleaning_task import AssignCleanerRequest, CleaningTaskResponse
 from app.services.task_service import TaskService
 
@@ -11,7 +12,11 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
 def get_task_service(db: Session = Depends(get_db)) -> TaskService:
-    return TaskService(CleaningTaskRepository(db), CleanerRepository(db))
+    return TaskService(
+        CleaningTaskRepository(db),
+        CleanerRepository(db),
+        RoomRepository(db),
+    )
 
 
 @router.patch("/{task_id}/assign", response_model=CleaningTaskResponse)
