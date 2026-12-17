@@ -113,7 +113,7 @@ export function HousekeepingBoardPage({
           role="status"
           aria-busy="true"
           aria-label="Loading housekeeping board"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
         >
           <span className="sr-only">Loading housekeeping board</span>
           <SkeletonCard label="Loading dirty rooms" lines={3} />
@@ -152,7 +152,7 @@ export function HousekeepingBoardPage({
       ) : null}
 
       {status === "ready" && filteredRooms.length > 0 ? (
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
           {visibleStatuses.map((roomStatus) => {
             const sectionRooms = groupedRooms[roomStatus];
             const meta = SECTION_META[roomStatus];
