@@ -1,10 +1,41 @@
+import { useEffect, useState } from "react";
+import { AppShell } from "./app/AppShell";
+import { NotFoundPage } from "./app/NotFoundPage";
+import { matchRoute } from "./app/routes";
+import { GuestRequestsFoundationPage } from "./features/guest-requests/GuestRequestsFoundationPage";
+import { RoomsFoundationPage } from "./features/rooms/RoomsFoundationPage";
+
 export default function App() {
+  const [pathname, setPathname] = useState<string>(
+    () => window.location.pathname
+  );
+
+  useEffect(() => {
+    function handlePopState() {
+      setPathname(window.location.pathname);
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  function navigate(nextPath: string) {
+    if (nextPath !== window.location.pathname) {
+      window.history.pushState({}, "", nextPath);
+    }
+    setPathname(nextPath);
+  }
+
+  const currentRoute = matchRoute(pathname);
+
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900 p-6">
-      <h1 className="text-xl font-semibold tracking-tight">Stillroom</h1>
-      <p className="mt-2 text-sm text-stone-600">
-        Hotel housekeeping operations platform.
-      </p>
-    </main>
+    <AppShell currentRoute={currentRoute} onNavigate={navigate}>
+      {currentRoute === "board" ? <RoomsFoundationPage /> : null}
+      {currentRoute === "guestRequests" ? (
+        <GuestRequestsFoundationPage />
+      ) : null}
+      {currentRoute === "notFound" ? (
+        <NotFoundPage onNavigate={navigate} />
+      ) : null}
+    </AppShell>
   );
 }
