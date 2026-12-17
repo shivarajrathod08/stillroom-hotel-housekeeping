@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "md" | "lg";
@@ -27,28 +27,34 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   lg: "min-h-touch-lg px-5 py-3 text-sm",
 };
 
-export function Button({
-  variant = "primary",
-  size = "md",
-  loading = false,
-  loadingLabel,
-  disabled = false,
-  type = "button",
-  className = "",
-  children,
-  ...rest
-}: ButtonProps) {
-  const isDisabled = disabled || loading;
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+  function Button(
+    {
+      variant = "primary",
+      size = "md",
+      loading = false,
+      loadingLabel,
+      disabled = false,
+      type = "button",
+      className = "",
+      children,
+      ...rest
+    },
+    ref
+  ) {
+    const isDisabled = disabled || loading;
 
-  return (
-    <button
-      type={type}
-      disabled={isDisabled}
-      aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-sr font-semibold transition-colors disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
-      {...rest}
-    >
-      {loading && loadingLabel ? loadingLabel : children}
-    </button>
-  );
-}
+    return (
+      <button
+        ref={ref}
+        type={type}
+        disabled={isDisabled}
+        aria-busy={loading || undefined}
+        className={`inline-flex items-center justify-center gap-2 rounded-sr font-semibold transition-colors disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+        {...rest}
+      >
+        {loading && loadingLabel ? loadingLabel : children}
+      </button>
+    );
+  }
+);
