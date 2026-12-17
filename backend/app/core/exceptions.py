@@ -164,3 +164,12 @@ class InvalidClarificationQuestionError(AppError):
             code="VALIDATION_ERROR",
             status_code=422,
         )
+
+
+class BookingEventConflictError(AppError):
+    def __init__(self, event_id: str) -> None:
+        super().__init__(
+            message=f"Booking event {event_id} was already received with a different payload.",
+            code="BOOKING_EVENT_CONFLICT",
+            status_code=409,
+        )

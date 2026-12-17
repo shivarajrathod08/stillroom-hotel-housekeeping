@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 from app.core.exceptions import InvalidRoomTransitionError, RoomNotFoundError
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
@@ -32,8 +33,12 @@ class RoomService:
             raise RoomNotFoundError(room_id)
         return room
 
-    def checkout_room(self, room_id: int) -> CheckoutResult:
-        room = self.get_room(room_id)
+    def apply_checkout(
+        self,
+        room: Room,
+        event_occurred_at: datetime | None = None,
+        commit: bool = True,
+    ) -> CheckoutResult:
         if room.status != RoomStatus.OCCUPIED:
             raise InvalidRoomTransitionError(
                 f"Cannot check out room {room.room_number} from status {room.status.value}."
@@ -41,6 +46,8 @@ class RoomService:
         now = utc_now()
         room.status = RoomStatus.DIRTY
         room.updated_at = now
+        if event_occurred_at is not None:
+            room.last_booking_event_at = event_occurred_at
         task = CleaningTask(
             room_id=room.id,
             task_type=TaskType.CHECKOUT_CLEAN,
@@ -51,8 +58,14 @@ class RoomService:
         try:
             self.room_repository.save(room)
             saved_task = self.cleaning_task_repository.save(task)
-            self.room_repository.commit()
+            if commit:
+                self.room_repository.commit()
         except Exception:
-            self.room_repository.rollback()
+            if commit:
+                self.room_repository.rollback()
             raise
         return CheckoutResult(room=room, task=saved_task)
+
+    def checkout_room(self, room_id: int) -> CheckoutResult:
+        room = self.get_room(room_id)
+        return self.apply_checkout(room, commit=True)

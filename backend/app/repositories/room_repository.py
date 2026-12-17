@@ -45,6 +45,10 @@ class RoomRepository:
         statement = select(Room).where(Room.id == room_id)
         return self.db.scalar(statement)
 
+    def get_by_id_for_update(self, room_id: int) -> Room | None:
+        statement = select(Room).where(Room.id == room_id).with_for_update()
+        return self.db.scalar(statement)
+
     def save(self, room: Room) -> Room:
         self.db.add(room)
         self.db.flush()
