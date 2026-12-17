@@ -18,6 +18,12 @@ class CleaningTaskResponse(BaseModel):
     completed_at: datetime | None
 
 
+def reject_boolean_int(value: object, field_name: str) -> object:
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} must be a positive integer")
+    return value
+
+
 class CreateCleaningTaskRequest(BaseModel):
     room_id: int = Field(gt=0)
     task_type: TaskType = TaskType.CHECKOUT_CLEAN
@@ -25,9 +31,7 @@ class CreateCleaningTaskRequest(BaseModel):
     @field_validator("room_id", mode="before")
     @classmethod
     def reject_boolean_room_id(cls, value: object) -> object:
-        if isinstance(value, bool):
-            raise ValueError("room_id must be a positive integer")
-        return value
+        return reject_boolean_int(value, "room_id")
 
 
 class AssignCleanerRequest(BaseModel):
@@ -36,6 +40,4 @@ class AssignCleanerRequest(BaseModel):
     @field_validator("cleaner_id", mode="before")
     @classmethod
     def reject_boolean_cleaner_id(cls, value: object) -> object:
-        if isinstance(value, bool):
-            raise ValueError("cleaner_id must be a positive integer")
-        return value
+        return reject_boolean_int(value, "cleaner_id")
