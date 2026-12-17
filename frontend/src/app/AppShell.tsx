@@ -1,5 +1,10 @@
-import type { MouseEvent, ReactNode } from "react";
-import { PRIMARY_NAV_ITEMS, type AppRouteKey } from "./routes";
+import type { ReactNode } from "react";
+import {
+  APP_ROUTES,
+  PRIMARY_NAV_ITEMS,
+  handleClientNavigation,
+  type AppRouteKey,
+} from "./routes";
 
 export interface AppShellProps {
   currentRoute: AppRouteKey;
@@ -12,28 +17,16 @@ export function AppShell({
   onNavigate,
   children,
 }: AppShellProps) {
-  function handleLinkClick(event: MouseEvent<HTMLAnchorElement>, path: string) {
-    if (
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      event.button !== 0
-    ) {
-      return;
-    }
-    event.preventDefault();
-    onNavigate(path);
-  }
-
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-sr-canvas text-sr-ink">
       <header className="sticky top-0 z-10 border-b border-sr-border bg-sr-surface">
         <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-4 px-4 py-3 md:px-6">
           <div className="flex items-baseline gap-3">
             <a
-              href="/"
-              onClick={(event) => handleLinkClick(event, "/")}
+              href={APP_ROUTES.board}
+              onClick={(event) =>
+                handleClientNavigation(event, APP_ROUTES.board, onNavigate)
+              }
               className="font-headline text-xl font-bold tracking-tight text-sr-ink no-underline"
             >
               Stillroom
@@ -54,7 +47,9 @@ export function AppShell({
                   key={item.key}
                   href={item.path}
                   aria-current={isActive ? "page" : undefined}
-                  onClick={(event) => handleLinkClick(event, item.path)}
+                  onClick={(event) =>
+                    handleClientNavigation(event, item.path, onNavigate)
+                  }
                   className={`inline-flex min-h-touch items-center rounded-sr px-3.5 py-2 text-sm font-semibold transition-colors ${
                     isActive
                       ? "bg-sr-primary text-sr-primary-text"
@@ -85,7 +80,9 @@ export function AppShell({
                 key={item.key}
                 href={item.path}
                 aria-current={isActive ? "page" : undefined}
-                onClick={(event) => handleLinkClick(event, item.path)}
+                onClick={(event) =>
+                  handleClientNavigation(event, item.path, onNavigate)
+                }
                 className={`flex min-h-[56px] items-center justify-center px-3 text-sm font-semibold transition-colors ${
                   isActive
                     ? "border-t-2 border-sr-primary text-sr-primary"

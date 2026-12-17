@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+
 export const APP_ROUTES = {
   board: "/",
   guestRequests: "/guest-requests",
@@ -37,4 +39,22 @@ export function matchRoute(pathname: string): AppRouteKey {
     return "guestRequests";
   }
   return "notFound";
+}
+
+export function handleClientNavigation(
+  event: MouseEvent<HTMLAnchorElement>,
+  path: string,
+  onNavigate: (nextPath: string) => void
+): void {
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  ) {
+    return;
+  }
+  event.preventDefault();
+  onNavigate(path);
 }
