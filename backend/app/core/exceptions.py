@@ -92,3 +92,21 @@ class TaskNotAssignedError(AppError):
             code="TASK_NOT_ASSIGNED",
             status_code=409,
         )
+
+
+class GuestRequestNotFoundError(AppError):
+    def __init__(self, request_id: int) -> None:
+        super().__init__(
+            message=f"Guest request {request_id} was not found.",
+            code="GUEST_REQUEST_NOT_FOUND",
+            status_code=404,
+        )
+
+
+class GuestRequestAlreadyReviewedError(AppError):
+    def __init__(self, request_id: int) -> None:
+        super().__init__(
+            message=f"Guest request {request_id} has already been reviewed.",
+            code="GUEST_REQUEST_ALREADY_REVIEWED",
+            status_code=409,
+        )
