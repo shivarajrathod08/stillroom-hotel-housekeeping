@@ -11,8 +11,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     llm_provider: str = "none"
     llm_api_key: str = ""
-    llm_model: str = ""
+    llm_model: str = "gemini-2.5-flash"
     llm_timeout_seconds: float = 15.0
+    llm_confidence_threshold: float = 0.7
+    llm_gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
