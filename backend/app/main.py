@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.board import router as board_router
+from app.api.v1.booking_events import router as booking_events_router
 from app.api.v1.cleaners import router as cleaners_router
 from app.api.v1.guest_requests import router as guest_requests_router
 from app.api.v1.health import router as health_router
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     application.include_router(cleaners_router, prefix="/api/v1")
     application.include_router(tasks_router, prefix="/api/v1")
     application.include_router(guest_requests_router, prefix="/api/v1")
+    application.include_router(booking_events_router, prefix="/api/v1")
     return application
 
 
