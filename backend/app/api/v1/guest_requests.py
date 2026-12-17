@@ -3,8 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.domain.enums import GuestRequestStatus
+from app.integrations.llm_provider import LLMProvider, build_llm_provider
 from app.repositories.guest_request_repository import GuestRequestRepository
 from app.repositories.room_repository import RoomRepository
 from app.schemas.error import ErrorResponse
@@ -19,10 +21,21 @@ from app.services.guest_request_service import GuestRequestService
 router = APIRouter(prefix="/guest-requests", tags=["guest-requests"])
 
 
+def get_llm_provider() -> LLMProvider:
+    return build_llm_provider(get_settings())
+
+
 def get_guest_request_service(
     db: Session = Depends(get_db),
+    llm_provider: LLMProvider = Depends(get_llm_provider),
 ) -> GuestRequestService:
-    return GuestRequestService(GuestRequestRepository(db), RoomRepository(db))
+    settings = get_settings()
+    return GuestRequestService(
+        GuestRequestRepository(db),
+        RoomRepository(db),
+        llm_provider=llm_provider,
+        confidence_threshold=settings.llm_confidence_threshold,
+    )
 
 
 @router.post(
@@ -93,6 +106,26 @@ def get_guest_request(
     service: GuestRequestService = Depends(get_guest_request_service),
 ) -> GuestRequestResponse:
     guest_request = service.get_guest_request(request_id)
+    return GuestRequestResponse.model_validate(guest_request)
+
+
+@router.post(
+    "/{request_id}/interpret",
+    response_model=GuestRequestResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def interpret_guest_request(
+    request_id: Annotated[int, Path(gt=0)],
+    service: GuestRequestService = Depends(get_guest_request_service),
+) -> GuestRequestResponse:
+    guest_request = service.interpret_guest_request(request_id)
     return GuestRequestResponse.model_validate(guest_request)
 
 
