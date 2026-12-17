@@ -3,8 +3,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.domain.enums import GuestRequestStatus, RoomStatus
-from app.models.guest_request import MAX_GUEST_REQUEST_LENGTH, GuestRequest
+from app.domain.enums import GuestRequestStatus, ReviewDecision, RoomStatus
+from app.models.guest_request import (
+    MAX_CLARIFICATION_QUESTION_LENGTH,
+    MAX_GUEST_REQUEST_LENGTH,
+    GuestRequest,
+)
 from app.models.room import Room
 
 
@@ -94,4 +98,91 @@ def test_reject_invalid_guest_request_status_in_database(db_session: Session):
             ),
             {"room_id": room.id},
         )
+    db_session.rollback()
+
+
+def test_persist_guest_request_decision_and_clarification_question(
+    db_session: Session,
+):
+    room = Room(room_number="975", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+
+    clarify = GuestRequest(
+        room_id=room.id,
+        original_text="Extra towels please.",
+        status=GuestRequestStatus.NEEDS_CLARIFICATION,
+        review_decision=ReviewDecision.NEEDS_CLARIFICATION,
+        clarification_question="How many extra towels would you like?",
+    )
+    approved = GuestRequest(
+        room_id=room.id,
+        original_text="Extra pillows please.",
+        status=GuestRequestStatus.APPROVED,
+        review_decision=ReviewDecision.APPROVE,
+    )
+    rejected = GuestRequest(
+        room_id=room.id,
+        original_text="Upgrade room.",
+        status=GuestRequestStatus.REJECTED,
+        review_decision=ReviewDecision.REJECT,
+    )
+    db_session.add_all([clarify, approved, rejected])
+    db_session.flush()
+
+    assert clarify.review_decision == ReviewDecision.NEEDS_CLARIFICATION
+    assert clarify.clarification_question == "How many extra towels would you like?"
+    assert approved.status == GuestRequestStatus.APPROVED
+    assert rejected.status == GuestRequestStatus.REJECTED
+
+
+def test_reject_invalid_review_decision_and_clarification_question_in_database(
+    db_session: Session,
+):
+    room = Room(room_number="976", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+
+    with pytest.raises(IntegrityError):
+        db_session.execute(
+            text(
+                "INSERT INTO guest_requests (room_id, original_text, status, review_decision) "
+                "VALUES (:room_id, 'Need towels.', 'PENDING_REVIEW', 'MAYBE')"
+            ),
+            {"room_id": room.id},
+        )
+    db_session.rollback()
+
+    room = Room(room_number="977", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            GuestRequest(
+                room_id=room.id,
+                original_text="Need towels.",
+                status=GuestRequestStatus.NEEDS_CLARIFICATION,
+                review_decision=ReviewDecision.NEEDS_CLARIFICATION,
+                clarification_question="   ",
+            )
+        )
+        db_session.flush()
+    db_session.rollback()
+
+    room = Room(room_number="978", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            GuestRequest(
+                room_id=room.id,
+                original_text="Need towels.",
+                status=GuestRequestStatus.NEEDS_CLARIFICATION,
+                review_decision=ReviewDecision.NEEDS_CLARIFICATION,
+                clarification_question="q" * (MAX_CLARIFICATION_QUESTION_LENGTH + 1),
+            )
+        )
+        db_session.flush()
     db_session.rollback()
