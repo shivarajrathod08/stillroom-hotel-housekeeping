@@ -18,14 +18,20 @@ def test_settings_defaults_hotel_timezone_to_utc_and_validates_iana_zones():
 
 def test_normalize_database_url_ensures_psycopg_driver():
     assert (
-        normalize_database_url("postgres://user:pass@db.example:5432/stillroom")
-        == "postgresql+psycopg://user:pass@db.example:5432/stillroom"
+        normalize_database_url(
+            "postgres://user:pass@db.example:5432/stillroom?sslmode=require"
+        )
+        == "postgresql+psycopg://user:pass@db.example:5432/stillroom?sslmode=require"
     )
     assert (
-        normalize_database_url("postgresql://user:pass@db.example:5432/stillroom")
-        == "postgresql+psycopg://user:pass@db.example:5432/stillroom"
+        normalize_database_url(
+            "postgresql://user:pass@db.example:5432/stillroom?sslmode=require&connect_timeout=10"
+        )
+        == "postgresql+psycopg://user:pass@db.example:5432/stillroom?sslmode=require&connect_timeout=10"
     )
     assert (
-        normalize_database_url("postgresql+psycopg://user:pass@localhost:5433/stillroom")
-        == "postgresql+psycopg://user:pass@localhost:5433/stillroom"
+        normalize_database_url(
+            "postgresql+psycopg://user:pass@localhost:5433/stillroom?sslmode=disable"
+        )
+        == "postgresql+psycopg://user:pass@localhost:5433/stillroom?sslmode=disable"
     )
