@@ -40,8 +40,8 @@ class TaskService:
         self.cleaner_repository = cleaner_repository
         self.room_repository = room_repository
 
-    def _get_task(self, task_id: int) -> CleaningTask:
-        task = self.cleaning_task_repository.get_by_id(task_id)
+    def _get_task_for_update(self, task_id: int) -> CleaningTask:
+        task = self.cleaning_task_repository.get_by_id_for_update(task_id)
         if task is None:
             raise TaskNotFoundError(task_id)
         return task
@@ -54,8 +54,8 @@ class TaskService:
             raise InactiveCleanerError(cleaner.id)
         return cleaner
 
-    def _get_dirty_room(self, room_id: int) -> Room:
-        room = self.room_repository.get_by_id(room_id)
+    def _get_dirty_room_for_update(self, room_id: int) -> Room:
+        room = self.room_repository.get_by_id_for_update(room_id)
         if room is None:
             raise RoomNotFoundError(room_id)
         if room.status != RoomStatus.DIRTY:
@@ -98,7 +98,7 @@ class TaskService:
         return saved_task
 
     def assign_cleaner(self, task_id: int, cleaner_id: int) -> CleaningTask:
-        task = self._get_task(task_id)
+        task = self._get_task_for_update(task_id)
         if task.status != TaskStatus.PENDING:
             raise InvalidTaskTransitionError(
                 f"Cannot assign cleaner to task {task_id} in status {task.status.value}."
@@ -117,7 +117,7 @@ class TaskService:
         return saved_task
 
     def complete_task(self, task_id: int) -> TaskCompletionResult:
-        task = self._get_task(task_id)
+        task = self._get_task_for_update(task_id)
         if task.status == TaskStatus.COMPLETED:
             raise TaskAlreadyCompletedError(task_id)
         if task.status != TaskStatus.PENDING:
@@ -127,7 +127,7 @@ class TaskService:
         if task.cleaner_id is None:
             raise TaskNotAssignedError(task_id)
         self._get_active_cleaner(task.cleaner_id)
-        room = self._get_dirty_room(task.room_id)
+        room = self._get_dirty_room_for_update(task.room_id)
         now = utc_now()
         task.status = TaskStatus.COMPLETED
         task.completed_at = now

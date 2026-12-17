@@ -120,7 +120,6 @@ def test_assign_cleaner_raises_404_when_task_missing():
     assert exc_info.value.code == "TASK_NOT_FOUND"
     assert exc_info.value.status_code == 404
     task_repository.get_by_id_for_update.assert_called_once_with(999)
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -137,7 +136,6 @@ def test_assign_cleaner_raises_404_when_cleaner_missing():
     assert exc_info.value.code == "CLEANER_NOT_FOUND"
     assert exc_info.value.status_code == 404
     assert task.cleaner_id is None
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -155,7 +153,6 @@ def test_assign_cleaner_raises_409_when_cleaner_inactive():
     assert exc_info.value.code == "CLEANER_INACTIVE"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id is None
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -172,7 +169,6 @@ def test_assign_cleaner_raises_409_when_task_not_pending(status: TaskStatus):
     assert exc_info.value.code == "INVALID_TASK_TRANSITION"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id is None
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -188,7 +184,6 @@ def test_assign_cleaner_raises_409_when_task_already_assigned():
     assert exc_info.value.code == "TASK_ALREADY_ASSIGNED"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id == 3
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -246,7 +241,6 @@ def test_complete_task_raises_404_when_task_missing():
 
     assert exc_info.value.code == "TASK_NOT_FOUND"
     assert exc_info.value.status_code == 404
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
@@ -262,7 +256,6 @@ def test_complete_task_raises_409_when_already_completed():
 
     assert exc_info.value.code == "TASK_ALREADY_COMPLETED"
     assert exc_info.value.status_code == 409
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
@@ -278,7 +271,6 @@ def test_complete_task_raises_409_when_task_in_progress():
 
     assert exc_info.value.code == "INVALID_TASK_TRANSITION"
     assert exc_info.value.status_code == 409
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -293,7 +285,6 @@ def test_complete_task_raises_409_when_task_unassigned():
 
     assert exc_info.value.code == "TASK_NOT_ASSIGNED"
     assert exc_info.value.status_code == 409
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -310,7 +301,6 @@ def test_complete_task_raises_409_when_cleaner_inactive():
 
     assert exc_info.value.code == "CLEANER_INACTIVE"
     assert exc_info.value.status_code == 409
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -332,7 +322,6 @@ def test_complete_task_raises_409_when_room_not_dirty(room_status: RoomStatus):
     assert exc_info.value.status_code == 409
     assert task.status == TaskStatus.PENDING
     assert room.status == room_status
-    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 

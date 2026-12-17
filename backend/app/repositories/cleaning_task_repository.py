@@ -13,6 +13,14 @@ class CleaningTaskRepository:
         statement = select(CleaningTask).where(CleaningTask.id == task_id)
         return self.db.scalar(statement)
 
+    def get_by_id_for_update(self, task_id: int) -> CleaningTask | None:
+        statement = (
+            select(CleaningTask)
+            .where(CleaningTask.id == task_id)
+            .with_for_update()
+        )
+        return self.db.scalar(statement)
+
     def get_active_by_room_id(self, room_id: int) -> CleaningTask | None:
         statement = select(CleaningTask).where(
             CleaningTask.room_id == room_id,
