@@ -1,9 +1,16 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domain.enums import CleaningPreference, GuestRequestStatus
-from app.models.guest_request import MAX_GUEST_REQUEST_LENGTH
+from app.domain.enums import (
+    CleaningPreference,
+    GuestRequestStatus,
+    ReviewDecision,
+)
+from app.models.guest_request import (
+    MAX_CLARIFICATION_QUESTION_LENGTH,
+    MAX_GUEST_REQUEST_LENGTH,
+)
 
 MAX_STAFF_NOTES_LENGTH = 1000
 
@@ -84,6 +91,36 @@ class GuestRequestReviewRequest(BaseModel):
     staff_notes: str | None = Field(default=None, max_length=MAX_STAFF_NOTES_LENGTH)
 
 
+class GuestRequestDecisionRequest(BaseModel):
+    decision: ReviewDecision
+    clarification_question: str | None = Field(
+        default=None,
+        max_length=MAX_CLARIFICATION_QUESTION_LENGTH,
+    )
+    staff_notes: str | None = Field(default=None, max_length=MAX_STAFF_NOTES_LENGTH)
+
+    @model_validator(mode="after")
+    def validate_clarification_question_for_decision(self) -> "GuestRequestDecisionRequest":
+        question = (
+            self.clarification_question.strip()
+            if self.clarification_question is not None
+            else None
+        )
+        if self.decision == ReviewDecision.NEEDS_CLARIFICATION:
+            if not question:
+                raise ValueError(
+                    "clarification_question is required when decision is NEEDS_CLARIFICATION"
+                )
+            self.clarification_question = question
+            return self
+        if question:
+            raise ValueError(
+                "clarification_question is only allowed when decision is NEEDS_CLARIFICATION"
+            )
+        self.clarification_question = None
+        return self
+
+
 class GuestRequestResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -91,6 +128,8 @@ class GuestRequestResponse(BaseModel):
     room_id: int
     original_text: str
     status: GuestRequestStatus
+    review_decision: ReviewDecision | None = None
+    clarification_question: str | None = None
     interpreted_data: GuestRequestInterpretation | None
     staff_notes: str | None
     reviewed_at: datetime | None

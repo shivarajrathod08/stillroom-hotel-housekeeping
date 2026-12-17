@@ -6,10 +6,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-from app.domain.enums import GuestRequestStatus
+from app.domain.enums import GuestRequestStatus, ReviewDecision
 from app.models.room import utc_now
 
 MAX_GUEST_REQUEST_LENGTH = 2000
+MAX_CLARIFICATION_QUESTION_LENGTH = 500
 
 
 class GuestRequest(Base):
@@ -24,8 +25,16 @@ class GuestRequest(Base):
             name="ck_guest_requests_original_text_max_length",
         ),
         CheckConstraint(
-            "status IN ('PENDING_REVIEW', 'REVIEWED')",
+            "status IN ('PENDING_REVIEW', 'NEEDS_CLARIFICATION', 'APPROVED', 'REJECTED', 'REVIEWED')",
             name="ck_guest_requests_status_valid",
+        ),
+        CheckConstraint(
+            "review_decision IS NULL OR review_decision IN ('APPROVE', 'REJECT', 'NEEDS_CLARIFICATION')",
+            name="ck_guest_requests_review_decision_valid",
+        ),
+        CheckConstraint(
+            f"clarification_question IS NULL OR (length(trim(clarification_question)) > 0 AND char_length(clarification_question) <= {MAX_CLARIFICATION_QUESTION_LENGTH})",
+            name="ck_guest_requests_clarification_question_valid",
         ),
     )
 
@@ -46,6 +55,21 @@ class GuestRequest(Base):
         ),
         nullable=False,
         index=True,
+    )
+    review_decision: Mapped[ReviewDecision | None] = mapped_column(
+        Enum(
+            ReviewDecision,
+            name="review_decision",
+            native_enum=False,
+            length=32,
+            validate_strings=True,
+        ),
+        nullable=True,
+        index=True,
+    )
+    clarification_question: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
     )
     interpreted_data: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB,

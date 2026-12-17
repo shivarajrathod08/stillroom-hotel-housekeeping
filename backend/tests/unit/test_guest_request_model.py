@@ -9,6 +9,9 @@ def test_guest_request_status_defines_expected_values():
     assert GuestRequestStatus.REVIEWED.value == "REVIEWED"
     assert [status.value for status in GuestRequestStatus] == [
         "PENDING_REVIEW",
+        "NEEDS_CLARIFICATION",
+        "APPROVED",
+        "REJECTED",
         "REVIEWED",
     ]
 
