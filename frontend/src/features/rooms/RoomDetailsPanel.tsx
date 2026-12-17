@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
-import { SkeletonCard } from "../../components/ui/SkeletonCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { ApiClientError } from "../../services/apiClient";
 import { fetchActiveCleaners } from "../../services/cleanerService";
@@ -16,6 +14,7 @@ import type {
   CleaningTask,
   TaskCompletionResponse,
 } from "../../types/api";
+import { CleanerAssignmentSection } from "./CleanerAssignmentSection";
 
 export interface RoomDetailsPanelProps {
   room: BoardRoomSummary;
@@ -120,7 +119,12 @@ export function RoomDetailsPanel({
     const controller = new AbortController();
     void loadAvailableCleaners(controller.signal);
     return () => controller.abort();
-  }, [room.id, needsCleanerAssignment, room.active_task?.id, loadAvailableCleaners]);
+  }, [
+    room.id,
+    needsCleanerAssignment,
+    room.active_task?.id,
+    loadAvailableCleaners,
+  ]);
 
   async function handleConfirmCheckout() {
     if (isCheckingOut || isMutating) {
@@ -147,7 +151,12 @@ export function RoomDetailsPanel({
   }
 
   async function handleAssignCleaner() {
-    if (!room.active_task || selectedCleanerId === null || isAssigning || isMutating) {
+    if (
+      !room.active_task ||
+      selectedCleanerId === null ||
+      isAssigning ||
+      isMutating
+    ) {
       return;
     }
     const chosenCleaner = cleaners.find(
@@ -296,88 +305,18 @@ export function RoomDetailsPanel({
             </div>
 
             {needsCleanerAssignment ? (
-              <div className="flex flex-col gap-3">
-                <h4 className="text-sm font-semibold text-sr-ink">
-                  Assign Active Cleaner
-                </h4>
-
-                {cleanersStatus === "loading" ? (
-                  <SkeletonCard label="Loading active cleaners" lines={3} />
-                ) : null}
-
-                {cleanersStatus === "error" && cleanersError ? (
-                  <ErrorBanner
-                    tone={
-                      cleanersError.isTimeout || cleanersError.isNetworkError
-                        ? "warning"
-                        : "error"
-                    }
-                    title="Unable to load cleaners"
-                    message={cleanersError.message}
-                    code={cleanersError.code}
-                    onRetry={() => void loadAvailableCleaners()}
-                  />
-                ) : null}
-
-                {cleanersStatus === "ready" && cleaners.length === 0 ? (
-                  <EmptyState
-                    title="No active cleaners available"
-                    description="Activate a cleaner profile before assigning this task."
-                  />
-                ) : null}
-
-                {cleanersStatus === "ready" && cleaners.length > 0 ? (
-                  <>
-                    <div
-                      role="radiogroup"
-                      aria-label="Select active cleaner"
-                      className="flex flex-col gap-2"
-                    >
-                      {cleaners.map((cleaner) => {
-                        const isSelected = selectedCleanerId === cleaner.id;
-                        return (
-                          <label
-                            key={cleaner.id}
-                            className={`flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-sr border px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                              isSelected
-                                ? "border-sr-primary bg-sr-occupied-bg text-sr-ink"
-                                : "border-sr-border bg-sr-surface text-sr-ink hover:bg-sr-muted"
-                            }`}
-                          >
-                            <span className="flex items-center gap-3">
-                              <input
-                                type="radio"
-                                name={`cleaner-select-${room.active_task?.id ?? 0}`}
-                                value={cleaner.id}
-                                aria-label={cleaner.name}
-                                checked={isSelected}
-                                onChange={() => setSelectedCleanerId(cleaner.id)}
-                                className="h-4 w-4 accent-sr-primary"
-                              />
-                              <span>{cleaner.name}</span>
-                            </span>
-                            <span className="text-xs font-medium text-sr-ready-text">
-                              Active
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      disabled={selectedCleanerId === null || isMutating}
-                      loading={isAssigning}
-                      loadingLabel="Assigning..."
-                      onClick={() => void handleAssignCleaner()}
-                      className="w-full"
-                    >
-                      Assign Cleaner
-                    </Button>
-                  </>
-                ) : null}
-              </div>
+              <CleanerAssignmentSection
+                taskId={room.active_task.id}
+                cleaners={cleaners}
+                cleanersStatus={cleanersStatus}
+                cleanersError={cleanersError}
+                selectedCleanerId={selectedCleanerId}
+                isAssigning={isAssigning}
+                isMutating={isMutating}
+                onSelectCleaner={setSelectedCleanerId}
+                onAssign={() => void handleAssignCleaner()}
+                onRetryLoad={() => void loadAvailableCleaners()}
+              />
             ) : null}
 
             {room.active_task.status === "PENDING" ? (
