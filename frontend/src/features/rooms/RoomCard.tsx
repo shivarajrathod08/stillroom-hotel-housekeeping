@@ -1,5 +1,6 @@
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import type { BoardRoomSummary } from "../../types/api";
+import { ArrivalPriorityBadge } from "./ArrivalPriorityBadge";
 
 export interface RoomCardProps {
   room: BoardRoomSummary;
@@ -28,15 +29,21 @@ export function RoomCard({
         className="w-full min-h-touch rounded-sr p-4 text-left"
       >
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="flex flex-col items-start gap-1.5">
             <h3 className="sr-tabular font-headline text-lg font-semibold tracking-tight text-sr-ink">
               Room {room.room_number}
             </h3>
-            {room.arrival_date ? (
-              <p className="mt-1 inline-flex items-center rounded-sr border border-sr-dirty-border bg-sr-dirty-bg px-2 py-0.5 text-xs font-medium text-sr-dirty-text">
-                Arrival: {room.arrival_date}
-              </p>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ArrivalPriorityBadge
+                status={room.status}
+                priority={room.arrival_priority}
+              />
+              {room.arrival_date ? (
+                <p className="inline-flex items-center rounded-sr border border-sr-border bg-sr-muted/70 px-2 py-0.5 text-xs font-medium text-sr-ink">
+                  Arrival: {room.arrival_date}
+                </p>
+              ) : null}
+            </div>
           </div>
           <StatusBadge status={room.status} className="shrink-0" />
         </div>

@@ -15,6 +15,7 @@ import type {
   CleaningTask,
   TaskCompletionResponse,
 } from "../../types/api";
+import { ArrivalPriorityBadge } from "./ArrivalPriorityBadge";
 import { CleanerAssignmentSection } from "./CleanerAssignmentSection";
 
 export interface RoomDetailsPanelProps {
@@ -213,10 +214,18 @@ export function RoomDetailsPanel({
             </h2>
             <StatusBadge status={room.status} />
           </div>
-          {room.arrival_date ? (
-            <p className="mt-1 inline-flex w-fit items-center rounded-sr border border-sr-dirty-border bg-sr-dirty-bg px-2.5 py-1 text-xs font-medium text-sr-dirty-text">
-              Arrival: {room.arrival_date}
-            </p>
+          {room.status === "DIRTY" || room.arrival_date ? (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <ArrivalPriorityBadge
+                status={room.status}
+                priority={room.arrival_priority}
+              />
+              {room.arrival_date ? (
+                <p className="inline-flex w-fit items-center rounded-sr border border-sr-border bg-sr-muted/70 px-2.5 py-0.5 text-xs font-medium text-sr-ink">
+                  Arrival: {room.arrival_date}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>

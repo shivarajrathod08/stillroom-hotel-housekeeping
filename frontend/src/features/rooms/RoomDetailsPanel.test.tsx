@@ -111,9 +111,13 @@ describe("RoomDetailsPanel", () => {
         room={DIRTY_UNASSIGNED_ROOM}
         onClose={onClose}
         onRefreshBoard={vi.fn()}
+        onLoadCleaners={vi.fn().mockResolvedValue(ACTIVE_CLEANERS)}
       />
     );
-    expect(screen.getByText("Arriving today")).toBeInTheDocument();
+    expect(await screen.findByText("Arriving today")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("radio", { name: "Elena Navarro" })
+    ).toBeInTheDocument();
 
     rerender(
       <RoomDetailsPanel

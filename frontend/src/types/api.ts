@@ -1,6 +1,13 @@
 export const ROOM_STATUSES = ["OCCUPIED", "DIRTY", "READY"] as const;
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 
+export const ARRIVAL_PRIORITIES = [
+  "ARRIVING_TODAY",
+  "UPCOMING_ARRIVAL",
+  "NO_SCHEDULED_ARRIVAL",
+] as const;
+export type ArrivalPriority = (typeof ARRIVAL_PRIORITIES)[number];
+
 export const TASK_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
@@ -57,6 +64,7 @@ export interface BoardRoomSummary {
   room_number: string;
   status: RoomStatus;
   arrival_date: string | null;
+  arrival_priority: ArrivalPriority | null;
   active_task: BoardActiveTaskSummary | null;
 }
 
