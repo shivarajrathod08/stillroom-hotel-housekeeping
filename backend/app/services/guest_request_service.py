@@ -29,6 +29,15 @@ class GuestRequestService:
         self.guest_request_repository = guest_request_repository
         self.room_repository = room_repository
 
+    def _persist(self, guest_request: GuestRequest) -> GuestRequest:
+        try:
+            saved = self.guest_request_repository.save(guest_request)
+            self.guest_request_repository.commit()
+        except Exception:
+            self.guest_request_repository.rollback()
+            raise
+        return saved
+
     def create_guest_request(
         self,
         room_id: int,
@@ -48,13 +57,7 @@ class GuestRequestService:
             created_at=now,
             updated_at=now,
         )
-        try:
-            saved = self.guest_request_repository.save(guest_request)
-            self.guest_request_repository.commit()
-        except Exception:
-            self.guest_request_repository.rollback()
-            raise
-        return saved
+        return self._persist(guest_request)
 
     def list_guest_requests(
         self,
@@ -95,10 +98,4 @@ class GuestRequestService:
         guest_request.staff_notes = staff_notes
         guest_request.reviewed_at = now
         guest_request.updated_at = now
-        try:
-            saved = self.guest_request_repository.save(guest_request)
-            self.guest_request_repository.commit()
-        except Exception:
-            self.guest_request_repository.rollback()
-            raise
-        return saved
+        return self._persist(guest_request)
