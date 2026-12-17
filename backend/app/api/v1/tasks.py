@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -22,7 +24,7 @@ def get_task_service(db: Session = Depends(get_db)) -> TaskService:
 
 @router.patch("/{task_id}/assign", response_model=CleaningTaskResponse)
 def assign_cleaner(
-    task_id: int,
+    task_id: Annotated[int, Path(gt=0)],
     payload: AssignCleanerRequest,
     task_service: TaskService = Depends(get_task_service),
 ) -> CleaningTaskResponse:
@@ -32,7 +34,7 @@ def assign_cleaner(
 
 @router.post("/{task_id}/complete", response_model=TaskCompletionResponse)
 def complete_task(
-    task_id: int,
+    task_id: Annotated[int, Path(gt=0)],
     task_service: TaskService = Depends(get_task_service),
 ) -> TaskCompletionResponse:
     result = task_service.complete_task(task_id=task_id)

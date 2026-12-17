@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -25,7 +27,7 @@ def list_rooms(
 
 @router.get("/{room_id}", response_model=RoomResponse)
 def get_room(
-    room_id: int,
+    room_id: Annotated[int, Path(gt=0)],
     room_service: RoomService = Depends(get_room_service),
 ) -> RoomResponse:
     room = room_service.get_room(room_id)
@@ -34,7 +36,7 @@ def get_room(
 
 @router.post("/{room_id}/checkout", response_model=CheckoutResponse)
 def checkout_room(
-    room_id: int,
+    room_id: Annotated[int, Path(gt=0)],
     room_service: RoomService = Depends(get_room_service),
 ) -> CheckoutResponse:
     result = room_service.checkout_room(room_id)

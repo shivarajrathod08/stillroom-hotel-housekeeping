@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.enums import TaskStatus, TaskType
 
@@ -20,3 +20,10 @@ class CleaningTaskResponse(BaseModel):
 
 class AssignCleanerRequest(BaseModel):
     cleaner_id: int = Field(gt=0)
+
+    @field_validator("cleaner_id", mode="before")
+    @classmethod
+    def reject_boolean_cleaner_id(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("cleaner_id must be a positive integer")
+        return value
