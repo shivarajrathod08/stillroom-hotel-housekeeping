@@ -3,11 +3,15 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from sqlalchemy.exc import IntegrityError
+
 from app.core.exceptions import (
+    ActiveTaskExistsError,
     CleanerNotFoundError,
     InactiveCleanerError,
     InvalidRoomTransitionError,
     InvalidTaskTransitionError,
+    RoomNotFoundError,
     TaskAlreadyAssignedError,
     TaskAlreadyCompletedError,
     TaskNotAssignedError,
@@ -335,3 +339,83 @@ def test_complete_task_rolls_back_when_room_save_fails():
     room_repository.save.assert_called_once_with(room)
     task_repository.commit.assert_not_called()
     task_repository.rollback.assert_called_once_with()
+
+
+def test_create_task_for_dirty_room_without_active_task_succeeds():
+    service, task_repository, _, room_repository = build_task_service()
+    room = build_room(10, status=RoomStatus.DIRTY)
+    room_repository.get_by_id_for_update.return_value = room
+    task_repository.get_active_by_room_id.return_value = None
+
+    created = service.create_task(room_id=10, task_type=TaskType.CHECKOUT_CLEAN)
+
+    assert created.room_id == 10
+    assert created.task_type == TaskType.CHECKOUT_CLEAN
+    assert created.status == TaskStatus.PENDING
+    assert created.cleaner_id is None
+    assert created.created_at.tzinfo is not None
+    assert created.updated_at.tzinfo is not None
+    room_repository.get_by_id_for_update.assert_called_once_with(10)
+    task_repository.get_active_by_room_id.assert_called_once_with(10)
+    task_repository.save.assert_called_once()
+    task_repository.commit.assert_called_once_with()
+
+
+def test_create_task_raises_404_when_room_missing():
+    service, task_repository, _, room_repository = build_task_service()
+    room_repository.get_by_id_for_update.return_value = None
+
+    with pytest.raises(RoomNotFoundError) as exc_info:
+        service.create_task(room_id=999, task_type=TaskType.CHECKOUT_CLEAN)
+
+    assert exc_info.value.code == "ROOM_NOT_FOUND"
+    assert exc_info.value.status_code == 404
+    task_repository.save.assert_not_called()
+    task_repository.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("room_status", [RoomStatus.OCCUPIED, RoomStatus.READY])
+def test_create_task_raises_409_when_room_not_dirty(room_status: RoomStatus):
+    service, task_repository, _, room_repository = build_task_service()
+    room = build_room(10, status=room_status)
+    room_repository.get_by_id_for_update.return_value = room
+
+    with pytest.raises(InvalidRoomTransitionError) as exc_info:
+        service.create_task(room_id=10, task_type=TaskType.CHECKOUT_CLEAN)
+
+    assert exc_info.value.code == "INVALID_ROOM_TRANSITION"
+    assert exc_info.value.status_code == 409
+    task_repository.save.assert_not_called()
+    task_repository.commit.assert_not_called()
+
+
+def test_create_task_raises_409_when_active_task_exists():
+    service, task_repository, _, room_repository = build_task_service()
+    room = build_room(10, status=RoomStatus.DIRTY)
+    existing = build_task(55, status=TaskStatus.PENDING, room_id=10)
+    room_repository.get_by_id_for_update.return_value = room
+    task_repository.get_active_by_room_id.return_value = existing
+
+    with pytest.raises(ActiveTaskExistsError) as exc_info:
+        service.create_task(room_id=10, task_type=TaskType.STAYOVER_CLEAN)
+
+    assert exc_info.value.code == "ACTIVE_TASK_ALREADY_EXISTS"
+    assert exc_info.value.status_code == 409
+    task_repository.save.assert_not_called()
+    task_repository.commit.assert_not_called()
+
+
+def test_create_task_rolls_back_and_converts_integrity_error_to_conflict():
+    service, task_repository, _, room_repository = build_task_service()
+    room = build_room(10, status=RoomStatus.DIRTY)
+    room_repository.get_by_id_for_update.return_value = room
+    task_repository.get_active_by_room_id.return_value = None
+    task_repository.save.side_effect = IntegrityError("insert", {}, Exception("uq_cleaning_tasks_active_room"))
+
+    with pytest.raises(ActiveTaskExistsError) as exc_info:
+        service.create_task(room_id=10, task_type=TaskType.CHECKOUT_CLEAN)
+
+    assert exc_info.value.code == "ACTIVE_TASK_ALREADY_EXISTS"
+    assert exc_info.value.status_code == 409
+    task_repository.rollback.assert_called_once_with()
+    task_repository.commit.assert_not_called()

@@ -478,3 +478,112 @@ def test_completed_task_permits_new_active_task_for_room(
         db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 2
     )
 
+
+def test_create_task_for_dirty_room_assign_and_complete_end_to_end(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="102", status=RoomStatus.DIRTY)
+    cleaner = Cleaner(name="Elena Navarro", active=True)
+    db_session.add_all([room, cleaner])
+    db_session.flush()
+
+    created_response = api_client.post(
+        "/api/v1/tasks",
+        json={"room_id": room.id},
+    )
+    assert created_response.status_code == 201
+    created_body = created_response.json()
+    assert created_body["room_id"] == room.id
+    assert created_body["cleaner_id"] is None
+    assert created_body["task_type"] == "CHECKOUT_CLEAN"
+    assert created_body["status"] == "PENDING"
+
+    assign_response = api_client.patch(
+        f"/api/v1/tasks/{created_body['id']}/assign",
+        json={"cleaner_id": cleaner.id},
+    )
+    assert assign_response.status_code == 200
+    assert assign_response.json()["cleaner_id"] == cleaner.id
+
+    complete_response = api_client.post(
+        f"/api/v1/tasks/{created_body['id']}/complete"
+    )
+    assert complete_response.status_code == 200
+    assert complete_response.json()["task"]["status"] == "COMPLETED"
+    assert complete_response.json()["room"]["status"] == "READY"
+
+
+@pytest.mark.parametrize("task_type", ["CHECKOUT_CLEAN", "STAYOVER_CLEAN", "INSPECTION"])
+def test_create_task_accepts_all_valid_task_types(
+    api_client: TestClient,
+    db_session: Session,
+    task_type: str,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="105", status=RoomStatus.DIRTY)
+    db_session.add(room)
+    db_session.flush()
+
+    response = api_client.post(
+        "/api/v1/tasks",
+        json={"room_id": room.id, "task_type": task_type},
+    )
+    assert response.status_code == 201
+    assert response.json()["task_type"] == task_type
+
+
+def test_create_task_rejects_duplicate_active_task_with_409(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="108", status=RoomStatus.DIRTY)
+    db_session.add(room)
+    db_session.flush()
+
+    first = api_client.post("/api/v1/tasks", json={"room_id": room.id})
+    assert first.status_code == 201
+
+    duplicate = api_client.post("/api/v1/tasks", json={"room_id": room.id})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "ACTIVE_TASK_ALREADY_EXISTS"
+    assert db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 1
+
+
+@pytest.mark.parametrize("room_status", [RoomStatus.OCCUPIED, RoomStatus.READY])
+def test_create_task_rejects_non_dirty_room_with_409(
+    api_client: TestClient,
+    db_session: Session,
+    room_status: RoomStatus,
+):
+    reset_operational_tables(db_session)
+    room = Room(room_number="104", status=room_status)
+    db_session.add(room)
+    db_session.flush()
+
+    response = api_client.post("/api/v1/tasks", json={"room_id": room.id})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_ROOM_TRANSITION"
+    assert db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 0
+
+
+def test_create_task_handles_missing_room_and_invalid_inputs(
+    api_client: TestClient,
+):
+    missing_room = api_client.post("/api/v1/tasks", json={"room_id": 999999})
+    assert missing_room.status_code == 404
+    assert missing_room.json()["error"]["code"] == "ROOM_NOT_FOUND"
+
+    bool_room = api_client.post("/api/v1/tasks", json={"room_id": True})
+    assert bool_room.status_code == 422
+    assert bool_room.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    invalid_type = api_client.post(
+        "/api/v1/tasks",
+        json={"room_id": 1, "task_type": "DEEP_CLEAN"},
+    )
+    assert invalid_type.status_code == 422
+    assert invalid_type.json()["error"]["code"] == "VALIDATION_ERROR"
+
