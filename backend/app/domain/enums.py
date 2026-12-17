@@ -22,3 +22,10 @@ class TaskType(str, Enum):
 class GuestRequestStatus(str, Enum):
     PENDING_REVIEW = "PENDING_REVIEW"
     REVIEWED = "REVIEWED"
+
+
+class CleaningPreference(str, Enum):
+    CLEAN_ROOM = "CLEAN_ROOM"
+    SKIP_CLEANING = "SKIP_CLEANING"
+    NO_PREFERENCE = "NO_PREFERENCE"
+    UNCLEAR = "UNCLEAR"
