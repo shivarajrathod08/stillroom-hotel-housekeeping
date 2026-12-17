@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
+
 from app.core.exceptions import InvalidRoomTransitionError, RoomNotFoundError
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
 from app.models.cleaning_task import CleaningTask
@@ -60,6 +62,13 @@ class RoomService:
             saved_task = self.cleaning_task_repository.save(task)
             if commit:
                 self.room_repository.commit()
+        except IntegrityError as exc:
+            if commit:
+                self.room_repository.rollback()
+                raise InvalidRoomTransitionError(
+                    f"Cannot check out room {room.room_number} because it already has an active cleaning task."
+                ) from exc
+            raise
         except Exception:
             if commit:
                 self.room_repository.rollback()
