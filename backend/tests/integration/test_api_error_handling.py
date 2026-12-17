@@ -110,6 +110,7 @@ def test_database_operational_error_returns_503_without_leaking_secrets():
         ("GET", "/api/v1/rooms/1", None),
         ("POST", "/api/v1/rooms/1/checkout", None),
         ("GET", "/api/v1/cleaners", None),
+        ("POST", "/api/v1/tasks", {"room_id": 1}),
         ("PATCH", "/api/v1/tasks/1/assign", {"cleaner_id": 1}),
         ("POST", "/api/v1/tasks/1/complete", None),
     ]

@@ -419,3 +419,17 @@ def test_create_task_rolls_back_and_converts_integrity_error_to_conflict():
     assert exc_info.value.status_code == 409
     task_repository.rollback.assert_called_once_with()
     task_repository.commit.assert_not_called()
+
+
+def test_create_task_rolls_back_on_unexpected_persistence_error():
+    service, task_repository, _, room_repository = build_task_service()
+    room = build_room(10, status=RoomStatus.DIRTY)
+    room_repository.get_by_id_for_update.return_value = room
+    task_repository.get_active_by_room_id.return_value = None
+    task_repository.save.side_effect = RuntimeError("unexpected failure")
+
+    with pytest.raises(RuntimeError):
+        service.create_task(room_id=10, task_type=TaskType.CHECKOUT_CLEAN)
+
+    task_repository.rollback.assert_called_once_with()
+    task_repository.commit.assert_not_called()

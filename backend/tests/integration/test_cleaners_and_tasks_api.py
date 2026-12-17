@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
 from app.main import app
 from app.models.cleaner import Cleaner
@@ -586,4 +587,42 @@ def test_create_task_handles_missing_room_and_invalid_inputs(
     )
     assert invalid_type.status_code == 422
     assert invalid_type.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_concurrent_create_task_creates_single_active_task_and_returns_409():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="989", status=RoomStatus.DIRTY)
+        setup_db.add(room)
+        setup_db.commit()
+        room_id = room.id
+
+    def post_create():
+        client = TestClient(app, raise_server_exceptions=False)
+        return client.post(
+            "/api/v1/tasks",
+            json={"room_id": room_id, "task_type": "CHECKOUT_CLEAN"},
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(post_create)
+            future_two = executor.submit(post_create)
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [201, 409]
+        conflict = res_one if res_one.status_code == 409 else res_two
+        assert conflict.json()["error"]["code"] == "ACTIVE_TASK_ALREADY_EXISTS"
+
+        with session_factory() as verify_db:
+            tasks = verify_db.query(CleaningTask).filter_by(room_id=room_id).all()
+            assert len(tasks) == 1
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(CleaningTask).filter_by(room_id=room_id).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()
 

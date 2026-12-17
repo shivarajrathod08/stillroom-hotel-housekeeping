@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
 from app.main import app
 from app.models.cleaning_task import CleaningTask
@@ -235,3 +236,41 @@ def test_checkout_rolls_back_room_status_when_task_creation_fails(
     refreshed = db_session.query(Room).filter_by(id=room_id).one()
     assert refreshed.status == RoomStatus.OCCUPIED
     assert db_session.query(CleaningTask).filter_by(room_id=room_id).count() == 0
+
+
+def test_concurrent_checkout_requests_return_200_and_409_with_single_task():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="988", status=RoomStatus.OCCUPIED)
+        setup_db.add(room)
+        setup_db.commit()
+        room_id = room.id
+
+    def post_checkout():
+        client = TestClient(app, raise_server_exceptions=False)
+        return client.post(f"/api/v1/rooms/{room_id}/checkout")
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(post_checkout)
+            future_two = executor.submit(post_checkout)
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [200, 409]
+
+        conflict = res_one if res_one.status_code == 409 else res_two
+        assert conflict.json()["error"]["code"] == "INVALID_ROOM_TRANSITION"
+
+        with session_factory() as verify_db:
+            persisted_room = verify_db.query(Room).filter_by(id=room_id).one()
+            tasks = verify_db.query(CleaningTask).filter_by(room_id=room_id).all()
+            assert persisted_room.status == RoomStatus.DIRTY
+            assert len(tasks) == 1
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(CleaningTask).filter_by(room_id=room_id).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()

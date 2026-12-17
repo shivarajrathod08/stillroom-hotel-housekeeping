@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import InvalidRoomTransitionError, RoomNotFoundError
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
@@ -155,3 +156,22 @@ def test_checkout_rolls_back_transaction_when_commit_fails():
     room_repository.save.assert_called_once_with(room)
     task_repository.save.assert_called_once()
     room_repository.rollback.assert_called_once_with()
+
+
+def test_checkout_converts_integrity_error_to_conflict():
+    service, room_repository, task_repository = build_service()
+    room = build_room(1, "101", RoomStatus.OCCUPIED)
+    room_repository.get_by_id.return_value = room
+    task_repository.save.side_effect = IntegrityError(
+        "insert",
+        {},
+        Exception("uq_cleaning_tasks_active_room"),
+    )
+
+    with pytest.raises(InvalidRoomTransitionError) as exc_info:
+        service.checkout_room(1)
+
+    assert exc_info.value.code == "INVALID_ROOM_TRANSITION"
+    assert exc_info.value.status_code == 409
+    room_repository.rollback.assert_called_once_with()
+    room_repository.commit.assert_not_called()
