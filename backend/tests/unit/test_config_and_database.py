@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import Settings
-from app.core.database import normalize_database_url
+from app.core.config import Settings, get_settings
+from app.core.database import get_database_url, normalize_database_url
 
 
 def test_settings_defaults_hotel_timezone_to_utc_and_validates_iana_zones():
@@ -35,3 +35,20 @@ def test_normalize_database_url_ensures_psycopg_driver():
         )
         == "postgresql+psycopg://user:pass@localhost:5433/stillroom?sslmode=disable"
     )
+
+
+def test_get_database_url_normalizes_configured_settings(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://user:pass@db.example:5432/stillroom?sslmode=require",
+    )
+    get_settings.cache_clear()
+    try:
+        assert (
+            get_database_url()
+            == "postgresql+psycopg://user:pass@db.example:5432/stillroom?sslmode=require"
+        )
+    finally:
+        get_settings.cache_clear()

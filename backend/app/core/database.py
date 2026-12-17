@@ -19,9 +19,12 @@ def normalize_database_url(database_url: str) -> str:
     return database_url
 
 
+def get_database_url(database_url: str | None = None) -> str:
+    return normalize_database_url(database_url or get_settings().database_url)
+
+
 def create_db_engine(database_url: str | None = None) -> Engine:
-    url = normalize_database_url(database_url or get_settings().database_url)
-    return create_engine(url, pool_pre_ping=True)
+    return create_engine(get_database_url(database_url), pool_pre_ping=True)
 
 
 def get_session_factory(database_url: str | None = None) -> sessionmaker[Session]:
