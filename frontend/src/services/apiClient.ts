@@ -100,40 +100,21 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
     code: `HTTP_${response.status}`,
     message: "Request failed. Please try again.",
   };
-  let rawText = "";
   try {
-    rawText = await response.text();
-  } catch {
-    return new ApiClientError({
-      status: response.status,
-      code: fallback.code,
-      message: fallback.message,
-    });
-  }
-  if (!rawText) {
-    return new ApiClientError({
-      status: response.status,
-      code: fallback.code,
-      message: fallback.message,
-    });
-  }
-  try {
-    const parsedJson: unknown = JSON.parse(rawText);
-    const standardError = parseStandardErrorResponse(parsedJson);
-    if (standardError) {
-      return new ApiClientError({
-        status: response.status,
-        code: standardError.error.code,
-        message: standardError.error.message,
-        details: standardError.error.details,
-      });
+    const rawText = await response.text();
+    if (rawText) {
+      const parsedJson: unknown = JSON.parse(rawText);
+      const standardError = parseStandardErrorResponse(parsedJson);
+      if (standardError) {
+        return new ApiClientError({
+          status: response.status,
+          code: standardError.error.code,
+          message: standardError.error.message,
+          details: standardError.error.details,
+        });
+      }
     }
   } catch {
-    return new ApiClientError({
-      status: response.status,
-      code: fallback.code,
-      message: fallback.message,
-    });
   }
   return new ApiClientError({
     status: response.status,
