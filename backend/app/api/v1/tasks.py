@@ -6,6 +6,7 @@ from app.repositories.cleaner_repository import CleanerRepository
 from app.repositories.cleaning_task_repository import CleaningTaskRepository
 from app.repositories.room_repository import RoomRepository
 from app.schemas.cleaning_task import AssignCleanerRequest, CleaningTaskResponse
+from app.schemas.room import RoomResponse, TaskCompletionResponse
 from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -27,3 +28,15 @@ def assign_cleaner(
 ) -> CleaningTaskResponse:
     task = task_service.assign_cleaner(task_id=task_id, cleaner_id=payload.cleaner_id)
     return CleaningTaskResponse.model_validate(task)
+
+
+@router.post("/{task_id}/complete", response_model=TaskCompletionResponse)
+def complete_task(
+    task_id: int,
+    task_service: TaskService = Depends(get_task_service),
+) -> TaskCompletionResponse:
+    result = task_service.complete_task(task_id=task_id)
+    return TaskCompletionResponse(
+        task=CleaningTaskResponse.model_validate(result.task),
+        room=RoomResponse.model_validate(result.room),
+    )

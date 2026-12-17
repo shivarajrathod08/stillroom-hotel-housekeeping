@@ -20,3 +20,8 @@ class RoomResponse(BaseModel):
 class CheckoutResponse(BaseModel):
     room: RoomResponse
     task: CleaningTaskResponse
+
+
+class TaskCompletionResponse(BaseModel):
+    task: CleaningTaskResponse
+    room: RoomResponse
