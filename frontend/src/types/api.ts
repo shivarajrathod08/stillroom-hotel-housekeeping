@@ -40,6 +40,30 @@ export interface HealthResponse {
   database: string;
 }
 
+export interface BoardCleanerSummary {
+  id: number;
+  name: string;
+}
+
+export interface BoardActiveTaskSummary {
+  id: number;
+  task_type: TaskType;
+  status: TaskStatus;
+  cleaner: BoardCleanerSummary | null;
+}
+
+export interface BoardRoomSummary {
+  id: number;
+  room_number: string;
+  status: RoomStatus;
+  arrival_date: string | null;
+  active_task: BoardActiveTaskSummary | null;
+}
+
+export interface BoardResponse {
+  rooms: BoardRoomSummary[];
+}
+
 export interface Room {
   id: number;
   room_number: string;

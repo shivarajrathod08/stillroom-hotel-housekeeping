@@ -5,6 +5,7 @@ import { API_ENDPOINTS } from "./endpoints";
 describe("API_ENDPOINTS", () => {
   it("defines exact backend contract paths", () => {
     expect(API_ENDPOINTS.health).toBe("/api/v1/health");
+    expect(API_ENDPOINTS.board).toBe("/api/v1/board");
     expect(API_ENDPOINTS.rooms).toBe("/api/v1/rooms");
     expect(API_ENDPOINTS.room(101)).toBe("/api/v1/rooms/101");
     expect(API_ENDPOINTS.roomCheckout(101)).toBe("/api/v1/rooms/101/checkout");

@@ -1,5 +1,6 @@
 export const API_ENDPOINTS = {
   health: "/api/v1/health",
+  board: "/api/v1/board",
   rooms: "/api/v1/rooms",
   room: (roomId: number) => `/api/v1/rooms/${roomId}`,
   roomCheckout: (roomId: number) => `/api/v1/rooms/${roomId}/checkout`,

@@ -1,14 +1,17 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { apiClient } from "./services/apiClient";
 
 describe("App shell and routing", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
+    vi.restoreAllMocks();
+    vi.spyOn(apiClient, "get").mockResolvedValue({ rooms: [] });
   });
 
-  it("renders Stillroom application shell with primary navigation", () => {
+  it("renders Stillroom application shell with primary navigation", async () => {
     render(<App />);
 
     expect(screen.getByText("Stillroom")).toBeInTheDocument();
@@ -22,9 +25,10 @@ describe("App shell and routing", () => {
     expect(
       within(primaryNav).getByRole("link", { name: "Guest Requests" })
     ).toBeInTheDocument();
+    expect(await screen.findByText("No rooms available")).toBeInTheDocument();
   });
 
-  it("renders the Housekeeping Board foundation route at /", () => {
+  it("renders the Housekeeping Board route at /", async () => {
     window.history.replaceState({}, "", "/");
     render(<App />);
 
@@ -35,6 +39,7 @@ describe("App shell and routing", () => {
       name: "Housekeeping Board",
     });
     expect(boardLinks[0]).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByText("No rooms available")).toBeInTheDocument();
   });
 
   it("renders the Guest Requests foundation route at /guest-requests", () => {
@@ -74,6 +79,7 @@ describe("App shell and routing", () => {
     expect(
       screen.getByRole("heading", { name: "Housekeeping Board" })
     ).toBeInTheDocument();
+    expect(await screen.findByText("No rooms available")).toBeInTheDocument();
   });
 
   it("renders a safe fallback view with return link for unknown routes", async () => {
@@ -92,5 +98,6 @@ describe("App shell and routing", () => {
     expect(
       screen.getByRole("heading", { name: "Housekeeping Board" })
     ).toBeInTheDocument();
+    expect(await screen.findByText("No rooms available")).toBeInTheDocument();
   });
 });

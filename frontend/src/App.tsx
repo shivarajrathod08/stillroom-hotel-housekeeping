@@ -3,7 +3,7 @@ import { AppShell } from "./app/AppShell";
 import { NotFoundPage } from "./app/NotFoundPage";
 import { matchRoute } from "./app/routes";
 import { GuestRequestsFoundationPage } from "./features/guest-requests/GuestRequestsFoundationPage";
-import { RoomsFoundationPage } from "./features/rooms/RoomsFoundationPage";
+import { HousekeepingBoardPage } from "./features/rooms/HousekeepingBoardPage";
 
 export default function App() {
   const [pathname, setPathname] = useState<string>(
@@ -29,7 +29,7 @@ export default function App() {
 
   return (
     <AppShell currentRoute={currentRoute} onNavigate={navigate}>
-      {currentRoute === "board" ? <RoomsFoundationPage /> : null}
+      {currentRoute === "board" ? <HousekeepingBoardPage /> : null}
       {currentRoute === "guestRequests" ? (
         <GuestRequestsFoundationPage />
       ) : null}
