@@ -148,6 +148,9 @@ describe("RoomDetailsPanel", () => {
     expect(
       screen.queryByRole("button", { name: "Mark Cleaning Completed" })
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create Cleaning Task" })
+    ).not.toBeInTheDocument();
   });
 
   it("requires confirmation for checkout, submits once, prevents duplicate clicks, and refreshes board", async () => {
@@ -449,5 +452,109 @@ describe("RoomDetailsPanel", () => {
     expect(
       screen.getByText(/Room 102 cleaning completed\. Room is now READY\./i)
     ).toBeInTheDocument();
+  });
+
+  it("allows creating a cleaning task on a DIRTY room without an active task and prevents duplicate submission", async () => {
+    const user = userEvent.setup();
+    const dirtyNoTaskRoom: BoardRoomSummary = {
+      id: 2,
+      room_number: "102",
+      status: "DIRTY",
+      arrival_date: "2027-01-10",
+      arrival_priority: "ARRIVING_TODAY",
+      active_task: null,
+    };
+    let resolveCreate!: (value: CleaningTask) => void;
+    const onCreateTask = vi.fn(
+      () =>
+        new Promise<CleaningTask>((resolve) => {
+          resolveCreate = resolve;
+        })
+    );
+    const onRefreshBoard = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <RoomDetailsPanel
+        room={dirtyNoTaskRoom}
+        onClose={vi.fn()}
+        onRefreshBoard={onRefreshBoard}
+        onCreateTask={onCreateTask}
+      />
+    );
+
+    const typeSelect = screen.getByLabelText("Task Type");
+    expect(typeSelect).toHaveValue("CHECKOUT_CLEAN");
+    await user.selectOptions(typeSelect, "STAYOVER_CLEAN");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create Cleaning Task" })
+    );
+
+    expect(onCreateTask).toHaveBeenCalledTimes(1);
+    expect(onCreateTask).toHaveBeenCalledWith({
+      room_id: 2,
+      task_type: "STAYOVER_CLEAN",
+    });
+
+    const creatingBtn = screen.getByRole("button", { name: "Creating Task..." });
+    expect(creatingBtn).toBeDisabled();
+    await user.click(creatingBtn);
+    expect(onCreateTask).toHaveBeenCalledTimes(1);
+
+    resolveCreate({
+      id: 41,
+      room_id: 2,
+      cleaner_id: null,
+      task_type: "STAYOVER_CLEAN",
+      status: "PENDING",
+      created_at: "2027-01-10T09:00:00Z",
+      updated_at: "2027-01-10T09:00:00Z",
+      completed_at: null,
+    });
+
+    await waitFor(() => expect(onRefreshBoard).toHaveBeenCalledTimes(1));
+    expect(
+      screen.getByText(/Cleaning task #41 created for Room 102\./i)
+    ).toBeInTheDocument();
+  });
+
+  it("displays API conflict errors and refreshes board when creating a duplicate active task fails", async () => {
+    const user = userEvent.setup();
+    const dirtyNoTaskRoom: BoardRoomSummary = {
+      id: 2,
+      room_number: "102",
+      status: "DIRTY",
+      arrival_date: null,
+      arrival_priority: "NO_SCHEDULED_ARRIVAL",
+      active_task: null,
+    };
+    const onCreateTask = vi.fn().mockRejectedValue(
+      new ApiClientError({
+        status: 409,
+        code: "ACTIVE_TASK_ALREADY_EXISTS",
+        message: "Room 102 already has an active cleaning task.",
+      })
+    );
+    const onRefreshBoard = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <RoomDetailsPanel
+        room={dirtyNoTaskRoom}
+        onClose={vi.fn()}
+        onRefreshBoard={onRefreshBoard}
+        onCreateTask={onCreateTask}
+      />
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Create Cleaning Task" })
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("ACTIVE_TASK_ALREADY_EXISTS");
+    expect(alert).toHaveTextContent(
+      "Room 102 already has an active cleaning task."
+    );
+    await waitFor(() => expect(onRefreshBoard).toHaveBeenCalledTimes(1));
   });
 });

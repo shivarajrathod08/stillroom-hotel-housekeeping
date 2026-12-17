@@ -395,4 +395,126 @@ describe("HousekeepingBoardPage", () => {
       screen.queryByRole("heading", { name: "Selected room unavailable" })
     ).not.toBeInTheDocument();
   });
+
+  it("completes manual create task -> assign cleaner -> complete task workflow for a dirty room without a task", async () => {
+    const user = userEvent.setup();
+    const room108DirtyNoTask = SAMPLE_BOARD.rooms[1];
+    const room108WithTask = {
+      ...room108DirtyNoTask,
+      active_task: {
+        id: 88,
+        task_type: "CHECKOUT_CLEAN" as const,
+        status: "PENDING" as const,
+        cleaner: null,
+      },
+    };
+    const room108Assigned = {
+      ...room108WithTask,
+      active_task: {
+        ...room108WithTask.active_task,
+        cleaner: { id: 1, name: "Elena Navarro" },
+      },
+    };
+    const room108Ready = {
+      id: room108DirtyNoTask.id,
+      room_number: "108",
+      status: "READY" as const,
+      arrival_date: room108DirtyNoTask.arrival_date,
+      arrival_priority: null,
+      active_task: null,
+    };
+
+    const loadBoard = vi
+      .fn()
+      .mockResolvedValueOnce({ rooms: [room108DirtyNoTask] })
+      .mockResolvedValueOnce({ rooms: [room108WithTask] })
+      .mockResolvedValueOnce({ rooms: [room108Assigned] })
+      .mockResolvedValueOnce({ rooms: [room108Ready] });
+
+    const onCreateTask = vi.fn().mockResolvedValue({
+      id: 88,
+      room_id: room108DirtyNoTask.id,
+      cleaner_id: null,
+      task_type: "CHECKOUT_CLEAN",
+      status: "PENDING",
+      created_at: "2027-01-10T09:00:00Z",
+      updated_at: "2027-01-10T09:00:00Z",
+      completed_at: null,
+    });
+    const onLoadCleaners = vi.fn().mockResolvedValue([
+      {
+        id: 1,
+        name: "Elena Navarro",
+        active: true,
+        created_at: "2027-01-10T08:00:00Z",
+        updated_at: "2027-01-10T08:00:00Z",
+      },
+    ]);
+    const onAssignCleaner = vi.fn().mockResolvedValue({
+      id: 88,
+      room_id: room108DirtyNoTask.id,
+      cleaner_id: 1,
+      task_type: "CHECKOUT_CLEAN",
+      status: "PENDING",
+      created_at: "2027-01-10T09:00:00Z",
+      updated_at: "2027-01-10T09:05:00Z",
+      completed_at: null,
+    });
+    const onCompleteTask = vi.fn().mockResolvedValue({
+      task: {
+        id: 88,
+        room_id: room108DirtyNoTask.id,
+        cleaner_id: 1,
+        task_type: "CHECKOUT_CLEAN",
+        status: "COMPLETED",
+        created_at: "2027-01-10T09:00:00Z",
+        updated_at: "2027-01-10T09:10:00Z",
+        completed_at: "2027-01-10T09:10:00Z",
+      },
+      room: {
+        id: room108DirtyNoTask.id,
+        room_number: "108",
+        status: "READY",
+        arrival_date: room108DirtyNoTask.arrival_date,
+        created_at: "2027-01-10T08:00:00Z",
+        updated_at: "2027-01-10T09:10:00Z",
+      },
+    });
+
+    render(
+      <HousekeepingBoardPage
+        loadBoard={loadBoard}
+        onCreateTask={onCreateTask}
+        onLoadCleaners={onLoadCleaners}
+        onAssignCleaner={onAssignCleaner}
+        onCompleteTask={onCompleteTask}
+      />
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: /Inspect Room 108/i })
+    );
+
+    const details = screen.getByRole("region", { name: "Room 108 details" });
+    await user.click(
+      within(details).getByRole("button", { name: "Create Cleaning Task" })
+    );
+
+    expect(onCreateTask).toHaveBeenCalledWith({
+      room_id: room108DirtyNoTask.id,
+      task_type: "CHECKOUT_CLEAN",
+    });
+
+    await user.click(await screen.findByRole("radio", { name: "Elena Navarro" }));
+    await user.click(screen.getByRole("button", { name: "Assign Cleaner" }));
+
+    await user.click(
+      within(details).getByRole("button", { name: "Mark Cleaning Completed" })
+    );
+    await user.click(screen.getByRole("button", { name: "Complete Task" }));
+
+    const readySection = await screen.findByRole("region", { name: /Ready/i });
+    expect(within(readySection).getByText("Room 108")).toBeInTheDocument();
+    expect(within(readySection).getByText("No active cleaning task")).toBeInTheDocument();
+  });
 });

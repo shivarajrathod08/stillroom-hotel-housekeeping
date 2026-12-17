@@ -3,7 +3,7 @@ import { apiClient } from "./apiClient";
 import { fetchActiveCleaners } from "./cleanerService";
 import { API_ENDPOINTS } from "./endpoints";
 import { checkoutRoom, fetchRoom } from "./roomService";
-import { assignCleaner, completeTask } from "./taskService";
+import { assignCleaner, completeTask, createCleaningTask } from "./taskService";
 
 describe("room, cleaner, and task services", () => {
   afterEach(() => {
@@ -88,5 +88,30 @@ describe("room, cleaner, and task services", () => {
     expect(result.task.status).toBe("COMPLETED");
     expect(result.room.status).toBe("READY");
     expect(postSpy).toHaveBeenCalledWith(API_ENDPOINTS.completeTask(10));
+  });
+
+  it("createCleaningTask calls POST /api/v1/tasks with room_id and task_type", async () => {
+    const postSpy = vi.spyOn(apiClient, "post").mockResolvedValue({
+      id: 31,
+      room_id: 2,
+      cleaner_id: null,
+      task_type: "STAYOVER_CLEAN",
+      status: "PENDING",
+      created_at: "2027-01-10T09:00:00Z",
+      updated_at: "2027-01-10T09:00:00Z",
+      completed_at: null,
+    });
+
+    const task = await createCleaningTask({
+      room_id: 2,
+      task_type: "STAYOVER_CLEAN",
+    });
+
+    expect(task.id).toBe(31);
+    expect(task.task_type).toBe("STAYOVER_CLEAN");
+    expect(postSpy).toHaveBeenCalledWith("/api/v1/tasks", {
+      room_id: 2,
+      task_type: "STAYOVER_CLEAN",
+    });
   });
 });
