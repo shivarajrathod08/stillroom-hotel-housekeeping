@@ -34,7 +34,7 @@ class BookingEvent(Base):
             name="ck_booking_events_event_type_valid",
         ),
         CheckConstraint(
-            "processing_status IN ('APPLIED', 'IGNORED_STALE')",
+            "processing_status IN ('APPLIED', 'IGNORED_STALE', 'REJECTED_INVALID_STATE')",
             name="ck_booking_events_processing_status_valid",
         ),
         Index(

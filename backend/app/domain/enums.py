@@ -48,3 +48,4 @@ class BookingEventType(str, Enum):
 class BookingEventStatus(str, Enum):
     APPLIED = "APPLIED"
     IGNORED_STALE = "IGNORED_STALE"
+    REJECTED_INVALID_STATE = "REJECTED_INVALID_STATE"

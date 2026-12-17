@@ -121,15 +121,21 @@ class BookingEventService:
                 outcome = BookingEventOutcome.IGNORED_STALE
                 saved_room = room
             elif event_type == BookingEventType.CHECK_OUT:
-                checkout_result = self.room_service.apply_checkout(
-                    room,
-                    event_occurred_at=normalized_occurred_at,
-                    commit=False,
-                )
-                saved_room = checkout_result.room
-                created_task = checkout_result.task
-                processing_status = BookingEventStatus.APPLIED
-                outcome = BookingEventOutcome.APPLIED
+                try:
+                    checkout_result = self.room_service.apply_checkout(
+                        room,
+                        event_occurred_at=normalized_occurred_at,
+                        commit=False,
+                    )
+                    saved_room = checkout_result.room
+                    created_task = checkout_result.task
+                    processing_status = BookingEventStatus.APPLIED
+                    outcome = BookingEventOutcome.APPLIED
+                except InvalidRoomTransitionError:
+                    saved_room = room
+                    created_task = None
+                    processing_status = BookingEventStatus.REJECTED_INVALID_STATE
+                    outcome = BookingEventOutcome.REJECTED_INVALID_STATE
             else:
                 room.status = RoomStatus.OCCUPIED
                 room.last_booking_event_at = normalized_occurred_at

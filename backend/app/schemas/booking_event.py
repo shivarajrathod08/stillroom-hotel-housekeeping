@@ -13,6 +13,7 @@ class BookingEventOutcome(str, Enum):
     APPLIED = "APPLIED"
     DUPLICATE = "DUPLICATE"
     IGNORED_STALE = "IGNORED_STALE"
+    REJECTED_INVALID_STATE = "REJECTED_INVALID_STATE"
 
 
 class BookingEventRequest(BaseModel):

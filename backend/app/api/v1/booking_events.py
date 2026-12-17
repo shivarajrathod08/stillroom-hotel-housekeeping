@@ -32,7 +32,8 @@ def get_booking_event_service(db: Session = Depends(get_db)) -> BookingEventServ
     summary="Ingest Booking Event",
     description=(
         "Ingests an idempotent, occurrence-time-ordered booking event (CHECK_IN or CHECK_OUT). "
-        "Returns 201 for newly recorded applied or stale events, 200 for identical duplicate replays, "
+        "Returns 201 for newly recorded applied, stale, or invalid-state rejected events, "
+        "200 for identical duplicate replays, "
         "and 409 when an event_id is reused with a different payload."
     ),
     responses={
