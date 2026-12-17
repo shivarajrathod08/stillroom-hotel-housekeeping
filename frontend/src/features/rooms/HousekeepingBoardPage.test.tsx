@@ -188,4 +188,174 @@ describe("HousekeepingBoardPage", () => {
     expect(await screen.findByText("Room 102")).toBeInTheDocument();
     expect(loadBoard).toHaveBeenCalledTimes(2);
   });
+
+  it("opens room details on selection, executes checkout -> assign -> complete with board refresh, and closes cleanly", async () => {
+    const user = userEvent.setup();
+    const room101Occupied = SAMPLE_BOARD.rooms[0];
+    const room101Dirty = {
+      id: 1,
+      room_number: "101",
+      status: "DIRTY" as const,
+      arrival_date: null,
+      active_task: {
+        id: 50,
+        task_type: "CHECKOUT_CLEAN" as const,
+        status: "PENDING" as const,
+        cleaner: null,
+      },
+    };
+    const room101Assigned = {
+      ...room101Dirty,
+      active_task: {
+        ...room101Dirty.active_task,
+        cleaner: { id: 1, name: "Elena Navarro" },
+      },
+    };
+    const room101Ready = {
+      id: 1,
+      room_number: "101",
+      status: "READY" as const,
+      arrival_date: null,
+      active_task: null,
+    };
+
+    const loadBoard = vi
+      .fn()
+      .mockResolvedValueOnce({ rooms: [room101Occupied] })
+      .mockResolvedValueOnce({ rooms: [room101Dirty] })
+      .mockResolvedValueOnce({ rooms: [room101Assigned] })
+      .mockResolvedValueOnce({ rooms: [room101Ready] });
+
+    const onCheckoutRoom = vi.fn().mockResolvedValue({
+      room: {
+        id: 1,
+        room_number: "101",
+        status: "DIRTY",
+        arrival_date: null,
+        created_at: "2027-01-10T08:00:00Z",
+        updated_at: "2027-01-10T09:00:00Z",
+      },
+      task: {
+        id: 50,
+        room_id: 1,
+        cleaner_id: null,
+        task_type: "CHECKOUT_CLEAN",
+        status: "PENDING",
+        created_at: "2027-01-10T09:00:00Z",
+        updated_at: "2027-01-10T09:00:00Z",
+        completed_at: null,
+      },
+    });
+    const onLoadCleaners = vi.fn().mockResolvedValue([
+      {
+        id: 1,
+        name: "Elena Navarro",
+        active: true,
+        created_at: "2027-01-10T08:00:00Z",
+        updated_at: "2027-01-10T08:00:00Z",
+      },
+    ]);
+    const onAssignCleaner = vi.fn().mockResolvedValue({
+      id: 50,
+      room_id: 1,
+      cleaner_id: 1,
+      task_type: "CHECKOUT_CLEAN",
+      status: "PENDING",
+      created_at: "2027-01-10T09:00:00Z",
+      updated_at: "2027-01-10T09:05:00Z",
+      completed_at: null,
+    });
+    const onCompleteTask = vi.fn().mockResolvedValue({
+      task: {
+        id: 50,
+        room_id: 1,
+        cleaner_id: 1,
+        task_type: "CHECKOUT_CLEAN",
+        status: "COMPLETED",
+        created_at: "2027-01-10T09:00:00Z",
+        updated_at: "2027-01-10T09:10:00Z",
+        completed_at: "2027-01-10T09:10:00Z",
+      },
+      room: {
+        id: 1,
+        room_number: "101",
+        status: "READY",
+        arrival_date: null,
+        created_at: "2027-01-10T08:00:00Z",
+        updated_at: "2027-01-10T09:10:00Z",
+      },
+    });
+
+    render(
+      <HousekeepingBoardPage
+        loadBoard={loadBoard}
+        onCheckoutRoom={onCheckoutRoom}
+        onLoadCleaners={onLoadCleaners}
+        onAssignCleaner={onAssignCleaner}
+        onCompleteTask={onCompleteTask}
+      />
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: /Inspect Room 101/i })
+    );
+
+    const details = screen.getByRole("region", { name: "Room 101 details" });
+    expect(details).toBeInTheDocument();
+
+    await user.click(
+      within(details).getByRole("button", { name: "Check Out Guest" })
+    );
+    await user.click(screen.getByRole("button", { name: "Confirm Checkout" }));
+
+    expect(await screen.findByText("CHECKOUT_CLEAN", { selector: "span" })).toBeInTheDocument();
+    const dirtySection = screen.getByRole("region", { name: /Dirty/i });
+    expect(within(dirtySection).getByText("Room 101")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("radio", { name: "Elena Navarro" }));
+    await user.click(screen.getByRole("button", { name: "Assign Cleaner" }));
+
+    expect(await within(dirtySection).findByText("Elena Navarro")).toBeInTheDocument();
+
+    await user.click(
+      within(details).getByRole("button", { name: "Mark Cleaning Completed" })
+    );
+    await user.click(screen.getByRole("button", { name: "Complete Task" }));
+
+    const readySection = await screen.findByRole("region", { name: /Ready/i });
+    expect(within(readySection).getByText("Room 101")).toBeInTheDocument();
+    expect(within(readySection).getByText("No active cleaning task")).toBeInTheDocument();
+
+    await user.click(within(details).getByRole("button", { name: /Back to Board/i }));
+    expect(
+      screen.queryByRole("region", { name: "Room 101 details" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("handles a selected room disappearing on board refresh cleanly", async () => {
+    const user = userEvent.setup();
+    const loadBoard = vi
+      .fn()
+      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[0]] })
+      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[2]] });
+
+    render(<HousekeepingBoardPage loadBoard={loadBoard} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /Inspect Room 101/i })
+    );
+    expect(
+      screen.getByRole("region", { name: "Room 101 details" })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Selected room unavailable" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Board" }));
+    expect(
+      screen.queryByRole("heading", { name: "Selected room unavailable" })
+    ).not.toBeInTheDocument();
+  });
 });
