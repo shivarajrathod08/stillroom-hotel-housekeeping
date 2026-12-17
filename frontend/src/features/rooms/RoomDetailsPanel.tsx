@@ -2,18 +2,26 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
+import { FormField } from "../../components/ui/FormField";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { toClientError } from "../../lib/formatters";
 import type { ApiClientError } from "../../services/apiClient";
 import { fetchActiveCleaners } from "../../services/cleanerService";
 import { checkoutRoom } from "../../services/roomService";
-import { assignCleaner, completeTask } from "../../services/taskService";
-import type {
-  BoardRoomSummary,
-  CheckoutResponse,
-  Cleaner,
-  CleaningTask,
-  TaskCompletionResponse,
+import {
+  assignCleaner,
+  completeTask,
+  createCleaningTask,
+} from "../../services/taskService";
+import {
+  TASK_TYPES,
+  type BoardRoomSummary,
+  type CheckoutResponse,
+  type Cleaner,
+  type CleaningTask,
+  type CreateCleaningTaskPayload,
+  type TaskCompletionResponse,
+  type TaskType,
 } from "../../types/api";
 import { ArrivalPriorityBadge } from "./ArrivalPriorityBadge";
 import { CleanerAssignmentSection } from "./CleanerAssignmentSection";
@@ -23,6 +31,7 @@ export interface RoomDetailsPanelProps {
   onClose: () => void;
   onRefreshBoard: () => Promise<void> | void;
   onCheckoutRoom?: (roomId: number) => Promise<CheckoutResponse>;
+  onCreateTask?: (payload: CreateCleaningTaskPayload) => Promise<CleaningTask>;
   onLoadCleaners?: (signal?: AbortSignal) => Promise<Cleaner[]>;
   onAssignCleaner?: (taskId: number, cleanerId: number) => Promise<CleaningTask>;
   onCompleteTask?: (taskId: number) => Promise<TaskCompletionResponse>;
@@ -35,14 +44,18 @@ export function RoomDetailsPanel({
   onClose,
   onRefreshBoard,
   onCheckoutRoom = checkoutRoom,
+  onCreateTask = createCleaningTask,
   onLoadCleaners = fetchActiveCleaners,
   onAssignCleaner = assignCleaner,
   onCompleteTask = completeTask,
 }: RoomDetailsPanelProps) {
   const [confirmation, setConfirmation] = useState<PendingConfirmation>(null);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [isCreatingTask, setIsCreatingTask] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [selectedTaskType, setSelectedTaskType] =
+    useState<TaskType>("CHECKOUT_CLEAN");
   const [selectedCleanerId, setSelectedCleanerId] = useState<number | null>(
     null
   );
@@ -67,10 +80,12 @@ export function RoomDetailsPanel({
     room.active_task.status === "PENDING" &&
     room.active_task.cleaner !== null;
 
-  const isMutating = isCheckingOut || isAssigning || isCompleting;
+  const isMutating =
+    isCheckingOut || isCreatingTask || isAssigning || isCompleting;
 
   useEffect(() => {
     setConfirmation(null);
+    setSelectedTaskType("CHECKOUT_CLEAN");
     setSelectedCleanerId(null);
     setActionError(null);
     setSuccessMessage(null);
@@ -138,6 +153,44 @@ export function RoomDetailsPanel({
       );
     } finally {
       setIsCheckingOut(false);
+    }
+  }
+
+  async function handleCreateTask() {
+    if (
+      isCreatingTask ||
+      isMutating ||
+      room.status !== "DIRTY" ||
+      room.active_task !== null
+    ) {
+      return;
+    }
+    setActionError(null);
+    setSuccessMessage(null);
+    setIsCreatingTask(true);
+    try {
+      const created = await onCreateTask({
+        room_id: room.id,
+        task_type: selectedTaskType,
+      });
+      setSuccessMessage(
+        `Cleaning task #${created.id} created for Room ${room.room_number}.`
+      );
+      await onRefreshBoard();
+    } catch (error) {
+      const clientError = toClientError(
+        error,
+        "Unable to create a cleaning task."
+      );
+      setActionError(clientError);
+      if (
+        clientError.code === "ACTIVE_TASK_ALREADY_EXISTS" ||
+        clientError.status === 409
+      ) {
+        await onRefreshBoard();
+      }
+    } finally {
+      setIsCreatingTask(false);
     }
   }
 
@@ -279,7 +332,46 @@ export function RoomDetailsPanel({
         </h3>
 
         {room.active_task === null ? (
-          <p className="text-sm text-sr-subtle">No active cleaning task</p>
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-sr-subtle">No active cleaning task</p>
+            {room.status === "DIRTY" ? (
+              <div className="flex flex-col gap-3 border-t border-sr-border pt-3">
+                <FormField
+                  id={`create-task-type-${room.id}`}
+                  label="Task Type"
+                >
+                  {(controlProps) => (
+                    <select
+                      {...controlProps}
+                      value={selectedTaskType}
+                      disabled={isMutating}
+                      onChange={(event) =>
+                        setSelectedTaskType(event.target.value as TaskType)
+                      }
+                      className="min-h-touch w-full rounded-sr border border-sr-border bg-sr-surface px-3.5 py-2 text-sm text-sr-ink"
+                    >
+                      {TASK_TYPES.map((taskType) => (
+                        <option key={taskType} value={taskType}>
+                          {taskType}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </FormField>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  disabled={isMutating}
+                  loading={isCreatingTask}
+                  loadingLabel="Creating Task..."
+                  onClick={() => void handleCreateTask()}
+                  className="w-full"
+                >
+                  Create Cleaning Task
+                </Button>
+              </div>
+            ) : null}
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-sr border border-sr-border bg-sr-surface p-3">

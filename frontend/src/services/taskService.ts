@@ -1,10 +1,20 @@
 import type {
   AssignCleanerPayload,
   CleaningTask,
+  CreateCleaningTaskPayload,
   TaskCompletionResponse,
 } from "../types/api";
 import { apiClient } from "./apiClient";
 import { API_ENDPOINTS } from "./endpoints";
+
+export function createCleaningTask(
+  payload: CreateCleaningTaskPayload
+): Promise<CleaningTask> {
+  return apiClient.post<CleaningTask, CreateCleaningTaskPayload>(
+    API_ENDPOINTS.tasks,
+    payload
+  );
+}
 
 export function assignCleaner(
   taskId: number,

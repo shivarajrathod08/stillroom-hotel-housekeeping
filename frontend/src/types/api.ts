@@ -114,6 +114,11 @@ export interface AssignCleanerPayload {
   cleaner_id: number;
 }
 
+export interface CreateCleaningTaskPayload {
+  room_id: number;
+  task_type?: TaskType;
+}
+
 export interface RequestedItemInterpretation {
   item_name: string;
   quantity: number | null;

@@ -5,6 +5,7 @@ export const API_ENDPOINTS = {
   room: (roomId: number) => `/api/v1/rooms/${roomId}`,
   roomCheckout: (roomId: number) => `/api/v1/rooms/${roomId}/checkout`,
   cleaners: "/api/v1/cleaners",
+  tasks: "/api/v1/tasks",
   assignTask: (taskId: number) => `/api/v1/tasks/${taskId}/assign`,
   completeTask: (taskId: number) => `/api/v1/tasks/${taskId}/complete`,
   guestRequests: "/api/v1/guest-requests",

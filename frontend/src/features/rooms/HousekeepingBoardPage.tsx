@@ -7,6 +7,7 @@ import type {
   CheckoutResponse,
   Cleaner,
   CleaningTask,
+  CreateCleaningTaskPayload,
   RoomStatus,
   TaskCompletionResponse,
 } from "../../types/api";
@@ -25,6 +26,7 @@ import { useBoard } from "./useBoard";
 export interface HousekeepingBoardPageProps {
   loadBoard?: BoardLoader;
   onCheckoutRoom?: (roomId: number) => Promise<CheckoutResponse>;
+  onCreateTask?: (payload: CreateCleaningTaskPayload) => Promise<CleaningTask>;
   onLoadCleaners?: (signal?: AbortSignal) => Promise<Cleaner[]>;
   onAssignCleaner?: (taskId: number, cleanerId: number) => Promise<CleaningTask>;
   onCompleteTask?: (taskId: number) => Promise<TaskCompletionResponse>;
@@ -54,6 +56,7 @@ const SECTION_META: Record<
 export function HousekeepingBoardPage({
   loadBoard,
   onCheckoutRoom,
+  onCreateTask,
   onLoadCleaners,
   onAssignCleaner,
   onCompleteTask,
@@ -243,6 +246,7 @@ export function HousekeepingBoardPage({
                 onClose={() => setSelectedRoomId(null)}
                 onRefreshBoard={refresh}
                 onCheckoutRoom={onCheckoutRoom}
+                onCreateTask={onCreateTask}
                 onLoadCleaners={onLoadCleaners}
                 onAssignCleaner={onAssignCleaner}
                 onCompleteTask={onCompleteTask}
