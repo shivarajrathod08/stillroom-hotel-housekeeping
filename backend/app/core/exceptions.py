@@ -110,3 +110,39 @@ class GuestRequestAlreadyReviewedError(AppError):
             code="GUEST_REQUEST_ALREADY_REVIEWED",
             status_code=409,
         )
+
+
+class GuestRequestAlreadyInterpretedError(AppError):
+    def __init__(self, request_id: int) -> None:
+        super().__init__(
+            message=f"Guest request {request_id} has already been interpreted.",
+            code="GUEST_REQUEST_ALREADY_INTERPRETED",
+            status_code=409,
+        )
+
+
+class AIProviderUnavailableError(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            message="AI interpretation is currently unavailable. The guest request remains saved for manual staff review.",
+            code="AI_PROVIDER_UNAVAILABLE",
+            status_code=503,
+        )
+
+
+class AIProviderRateLimitedError(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            message="AI interpretation is temporarily rate limited. The guest request remains saved for manual staff review.",
+            code="AI_PROVIDER_RATE_LIMITED",
+            status_code=503,
+        )
+
+
+class AIInterpretationInvalidError(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            message="AI response could not be validated. The guest request remains saved for manual staff review.",
+            code="AI_INTERPRETATION_INVALID",
+            status_code=502,
+        )

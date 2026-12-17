@@ -13,6 +13,14 @@ class GuestRequestRepository:
         statement = select(GuestRequest).where(GuestRequest.id == request_id)
         return self.db.scalar(statement)
 
+    def get_by_id_for_update(self, request_id: int) -> GuestRequest | None:
+        statement = (
+            select(GuestRequest)
+            .where(GuestRequest.id == request_id)
+            .with_for_update()
+        )
+        return self.db.scalar(statement)
+
     def list_filtered(
         self,
         status: GuestRequestStatus | None,
