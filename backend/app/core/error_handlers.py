@@ -1,9 +1,14 @@
+import logging
+
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.exceptions import AppError
+
+logger = logging.getLogger("stillroom.api")
 
 HTTP_ERROR_CODES = {
     400: "BAD_REQUEST",
@@ -87,6 +92,63 @@ async def http_exception_handler(
     )
 
 
+async def database_unavailable_handler(
+    request: Request,
+    exc: OperationalError | InterfaceError,
+) -> JSONResponse:
+    logger.error(
+        "Database unavailable on %s %s (%s)",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=build_error_payload(
+            code="DATABASE_UNAVAILABLE",
+            message="Database service is temporarily unavailable.",
+        ),
+    )
+
+
+async def database_error_handler(
+    request: Request,
+    exc: SQLAlchemyError,
+) -> JSONResponse:
+    logger.error(
+        "Database error on %s %s (%s)",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content=build_error_payload(
+            code="DATABASE_ERROR",
+            message="A database error occurred.",
+        ),
+    )
+
+
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    logger.error(
+        "Unhandled error on %s %s (%s)",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content=build_error_payload(
+            code="INTERNAL_SERVER_ERROR",
+            message="An unexpected error occurred.",
+        ),
+    )
+
+
 def register_exception_handlers(application: FastAPI) -> None:
     application.add_exception_handler(AppError, app_error_handler)
     application.add_exception_handler(
@@ -97,3 +159,7 @@ def register_exception_handlers(application: FastAPI) -> None:
         StarletteHTTPException,
         http_exception_handler,
     )
+    application.add_exception_handler(OperationalError, database_unavailable_handler)
+    application.add_exception_handler(InterfaceError, database_unavailable_handler)
+    application.add_exception_handler(SQLAlchemyError, database_error_handler)
+    application.add_exception_handler(Exception, unhandled_exception_handler)
