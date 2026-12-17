@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 
@@ -8,8 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.guest_requests import get_llm_provider
-from app.core.database import get_db
-from app.domain.enums import GuestRequestStatus, RoomStatus
+from app.core.database import get_db, get_session_factory
+from app.domain.enums import GuestRequestStatus, ReviewDecision, RoomStatus
 from app.integrations.llm_provider import (
     LLMAuthenticationError,
     LLMRateLimitError,
@@ -705,4 +706,299 @@ def test_openapi_documents_interpret_endpoint_and_schema():
     for code in ("200", "404", "409", "422", "502", "503"):
         assert code in interpret_responses
     assert "GuestRequestInterpretation" in schema["components"]["schemas"]
+
+
+def test_decide_approve_and_reject_persist_and_protect_terminal_states(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+
+    ai_data = {
+        "summary": "Extra towels and skip cleaning.",
+        "requested_items": [{"item_name": "extra towels", "quantity": None, "notes": None}],
+        "cleaning_preference": "SKIP_CLEANING",
+        "special_instructions": None,
+        "confidence": 0.91,
+        "needs_clarification": False,
+        "clarification_reason": None,
+    }
+    approve_req = GuestRequest(
+        room_id=room.id,
+        original_text="Can I have extra towels, and please skip cleaning today.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+        interpreted_data=ai_data,
+    )
+    reject_req = GuestRequest(
+        room_id=room.id,
+        original_text="Please provide an espresso machine.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add_all([approve_req, reject_req])
+    db_session.flush()
+
+    approve_res = api_client.post(
+        f"/api/v1/guest-requests/{approve_req.id}/decision",
+        json={
+            "decision": "APPROVE",
+            "staff_notes": "Extra towels delivered. Guest requested no cleaning today.",
+        },
+    )
+    assert approve_res.status_code == 200
+    approve_body = approve_res.json()
+    assert approve_body["status"] == "APPROVED"
+    assert approve_body["review_decision"] == "APPROVE"
+    assert approve_body["clarification_question"] is None
+    assert approve_body["interpreted_data"] == ai_data
+    assert datetime.fromisoformat(approve_body["reviewed_at"]).tzinfo is not None
+
+    get_res = api_client.get(f"/api/v1/guest-requests/{approve_req.id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["review_decision"] == "APPROVE"
+    assert get_res.json()["interpreted_data"] == ai_data
+
+    repeat_approve = api_client.post(
+        f"/api/v1/guest-requests/{approve_req.id}/decision",
+        json={"decision": "REJECT", "staff_notes": "Changed mind"},
+    )
+    assert repeat_approve.status_code == 409
+    assert repeat_approve.json()["error"]["code"] == "INVALID_GUEST_REQUEST_TRANSITION"
+
+    reject_res = api_client.post(
+        f"/api/v1/guest-requests/{reject_req.id}/decision",
+        json={"decision": "REJECT", "staff_notes": "Requested item is unavailable."},
+    )
+    assert reject_res.status_code == 200
+    assert reject_res.json()["status"] == "REJECTED"
+    assert reject_res.json()["review_decision"] == "REJECT"
+
+    repeat_reject = api_client.post(
+        f"/api/v1/guest-requests/{reject_req.id}/decision",
+        json={"decision": "APPROVE"},
+    )
+    assert repeat_reject.status_code == 409
+
+    db_session.expire_all()
+    assert db_session.query(Room).filter_by(id=room.id).one().status == RoomStatus.OCCUPIED
+    assert db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 0
+
+
+def test_decide_needs_clarification_then_transitions_to_approve_or_reject(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    req_one = GuestRequest(
+        room_id=room.id,
+        original_text="Extra towels please.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    req_two = GuestRequest(
+        room_id=room.id,
+        original_text="Extra pillows please.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add_all([req_one, req_two])
+    db_session.flush()
+
+    clarify_one = api_client.post(
+        f"/api/v1/guest-requests/{req_one.id}/decision",
+        json={
+            "decision": "NEEDS_CLARIFICATION",
+            "clarification_question": "Would you like two extra towels or more?",
+            "staff_notes": "Quantity was not specified.",
+        },
+    )
+    assert clarify_one.status_code == 200
+    assert clarify_one.json()["status"] == "NEEDS_CLARIFICATION"
+    assert clarify_one.json()["review_decision"] == "NEEDS_CLARIFICATION"
+    assert (
+        clarify_one.json()["clarification_question"]
+        == "Would you like two extra towels or more?"
+    )
+
+    repeat_clarify = api_client.post(
+        f"/api/v1/guest-requests/{req_one.id}/decision",
+        json={
+            "decision": "NEEDS_CLARIFICATION",
+            "clarification_question": "Another question?",
+        },
+    )
+    assert repeat_clarify.status_code == 409
+
+    final_approve = api_client.post(
+        f"/api/v1/guest-requests/{req_one.id}/decision",
+        json={"decision": "APPROVE", "staff_notes": "Guest asked for 3 towels."},
+    )
+    assert final_approve.status_code == 200
+    assert final_approve.json()["status"] == "APPROVED"
+    assert final_approve.json()["review_decision"] == "APPROVE"
+    assert (
+        final_approve.json()["clarification_question"]
+        == "Would you like two extra towels or more?"
+    )
+
+    clarify_two = api_client.post(
+        f"/api/v1/guest-requests/{req_two.id}/decision",
+        json={
+            "decision": "NEEDS_CLARIFICATION",
+            "clarification_question": "Feather or foam pillows?",
+        },
+    )
+    assert clarify_two.status_code == 200
+
+    final_reject = api_client.post(
+        f"/api/v1/guest-requests/{req_two.id}/decision",
+        json={"decision": "REJECT", "staff_notes": "Foam pillows out of stock."},
+    )
+    assert final_reject.status_code == 200
+    assert final_reject.json()["status"] == "REJECTED"
+    assert final_reject.json()["review_decision"] == "REJECT"
+
+
+def test_decide_validates_payload_missing_request_and_rollback(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text="Extra towels please.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add(guest_request)
+    db_session.commit()
+    request_id = guest_request.id
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        malformed = client.post(
+            f"/api/v1/guest-requests/{request_id}/decision",
+            content=b"{bad",
+            headers={"Content-Type": "application/json"},
+        )
+        missing = client.post(
+            "/api/v1/guest-requests/999999/decision",
+            json={"decision": "APPROVE"},
+        )
+        invalid_id = client.post(
+            "/api/v1/guest-requests/0/decision",
+            json={"decision": "APPROVE"},
+        )
+        assert malformed.status_code == 400
+        assert missing.status_code == 404
+        assert invalid_id.status_code == 422
+
+        for bad_payload in [
+            {"decision": "UNKNOWN"},
+            {"decision": "NEEDS_CLARIFICATION"},
+            {"decision": "NEEDS_CLARIFICATION", "clarification_question": "   "},
+            {"decision": "NEEDS_CLARIFICATION", "clarification_question": "q" * 501},
+            {"decision": "APPROVE", "clarification_question": "Not allowed"},
+            {"decision": "APPROVE", "staff_notes": "n" * 1001},
+        ]:
+            bad_res = client.post(
+                f"/api/v1/guest-requests/{request_id}/decision",
+                json=bad_payload,
+            )
+            assert bad_res.status_code == 422
+            assert bad_res.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        def failing_commit(self: GuestRequestRepository) -> None:
+            raise SQLAlchemyError("simulated decision commit error")
+
+        monkeypatch.setattr(GuestRequestRepository, "commit", failing_commit)
+        failed_db = client.post(
+            f"/api/v1/guest-requests/{request_id}/decision",
+            json={"decision": "APPROVE", "staff_notes": "Should roll back"},
+        )
+        assert failed_db.status_code == 500
+    finally:
+        app.dependency_overrides.clear()
+
+    db_session.expire_all()
+    persisted = db_session.query(GuestRequest).filter_by(id=request_id).one()
+    assert persisted.status == GuestRequestStatus.PENDING_REVIEW
+    assert persisted.review_decision is None
+    assert persisted.reviewed_at is None
+
+
+def test_concurrent_conflicting_decisions_against_postgresql_prevent_overwrite():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="988", status=RoomStatus.OCCUPIED)
+        setup_db.add(room)
+        setup_db.flush()
+        guest_request = GuestRequest(
+            room_id=room.id,
+            original_text="Concurrent decision test request.",
+            status=GuestRequestStatus.PENDING_REVIEW,
+        )
+        setup_db.add(guest_request)
+        setup_db.commit()
+        room_id = room.id
+        request_id = guest_request.id
+
+    def submit_decision(decision: str):
+        client = TestClient(app)
+        return client.post(
+            f"/api/v1/guest-requests/{request_id}/decision",
+            json={"decision": decision, "staff_notes": f"Concurrent {decision}"},
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(submit_decision, "APPROVE")
+            future_two = executor.submit(submit_decision, "REJECT")
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [200, 409]
+        winner = res_one if res_one.status_code == 200 else res_two
+        loser = res_two if res_one.status_code == 200 else res_one
+        assert loser.json()["error"]["code"] == "INVALID_GUEST_REQUEST_TRANSITION"
+
+        with session_factory() as verify_db:
+            persisted = verify_db.query(GuestRequest).filter_by(id=request_id).one()
+            assert persisted.review_decision == ReviewDecision(
+                winner.json()["review_decision"]
+            )
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(GuestRequest).filter_by(id=request_id).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()
+
+
+def test_openapi_documents_decision_and_legacy_review_distinction():
+    client = TestClient(app)
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    paths = schema["paths"]
+    assert "/api/v1/guest-requests/{request_id}/decision" in paths
+    decision_op = paths["/api/v1/guest-requests/{request_id}/decision"]["post"]
+    review_op = paths["/api/v1/guest-requests/{request_id}/review"]["post"]
+    for code in ("200", "400", "404", "409", "422", "500", "503"):
+        assert code in decision_op["responses"]
+    assert decision_op.get("summary") != review_op.get("summary")
+    assert "legacy" in (review_op.get("description") or "").lower()
+    assert "GuestRequestDecisionRequest" in schema["components"]["schemas"]
+
 
