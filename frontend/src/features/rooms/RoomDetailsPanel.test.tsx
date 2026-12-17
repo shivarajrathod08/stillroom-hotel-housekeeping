@@ -40,6 +40,7 @@ const OCCUPIED_ROOM: BoardRoomSummary = {
   room_number: "101",
   status: "OCCUPIED",
   arrival_date: "2027-01-12",
+  arrival_priority: null,
   active_task: null,
 };
 
@@ -47,7 +48,8 @@ const DIRTY_UNASSIGNED_ROOM: BoardRoomSummary = {
   id: 2,
   room_number: "102",
   status: "DIRTY",
-  arrival_date: null,
+  arrival_date: "2027-01-10",
+  arrival_priority: "ARRIVING_TODAY",
   active_task: {
     id: 20,
     task_type: "CHECKOUT_CLEAN",
@@ -61,6 +63,7 @@ const DIRTY_ASSIGNED_ROOM: BoardRoomSummary = {
   room_number: "102",
   status: "DIRTY",
   arrival_date: null,
+  arrival_priority: "NO_SCHEDULED_ARRIVAL",
   active_task: {
     id: 20,
     task_type: "CHECKOUT_CLEAN",
@@ -73,7 +76,8 @@ const READY_ROOM: BoardRoomSummary = {
   id: 3,
   room_number: "103",
   status: "READY",
-  arrival_date: null,
+  arrival_date: "2027-01-15",
+  arrival_priority: null,
   active_task: null,
 };
 
@@ -95,10 +99,31 @@ describe("RoomDetailsPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Occupied")).toBeInTheDocument();
     expect(screen.getByText("Arrival: 2027-01-12")).toBeInTheDocument();
+    expect(screen.queryByText("Arriving today")).not.toBeInTheDocument();
+    expect(screen.queryByText("Upcoming arrival")).not.toBeInTheDocument();
     expect(screen.getByText("No active cleaning task")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Check Out Guest" })
     ).toBeInTheDocument();
+
+    rerender(
+      <RoomDetailsPanel
+        room={DIRTY_UNASSIGNED_ROOM}
+        onClose={onClose}
+        onRefreshBoard={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Arriving today")).toBeInTheDocument();
+
+    rerender(
+      <RoomDetailsPanel
+        room={READY_ROOM}
+        onClose={onClose}
+        onRefreshBoard={vi.fn()}
+      />
+    );
+    expect(screen.queryByText("Upcoming arrival")).not.toBeInTheDocument();
+    expect(screen.queryByText("No scheduled arrival")).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: /Back to Board/i })

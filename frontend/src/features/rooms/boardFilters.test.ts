@@ -12,6 +12,7 @@ const SAMPLE_ROOMS: BoardRoomSummary[] = [
     room_number: "101",
     status: "OCCUPIED",
     arrival_date: null,
+    arrival_priority: null,
     active_task: null,
   },
   {
@@ -19,6 +20,7 @@ const SAMPLE_ROOMS: BoardRoomSummary[] = [
     room_number: "102",
     status: "DIRTY",
     arrival_date: "2027-01-10",
+    arrival_priority: "UPCOMING_ARRIVAL",
     active_task: {
       id: 10,
       task_type: "CHECKOUT_CLEAN",
@@ -31,6 +33,7 @@ const SAMPLE_ROOMS: BoardRoomSummary[] = [
     room_number: "103",
     status: "READY",
     arrival_date: null,
+    arrival_priority: null,
     active_task: null,
   },
 ];

@@ -8,17 +8,11 @@ import { HousekeepingBoardPage } from "./HousekeepingBoardPage";
 const SAMPLE_BOARD: BoardResponse = {
   rooms: [
     {
-      id: 1,
-      room_number: "101",
-      status: "OCCUPIED",
-      arrival_date: null,
-      active_task: null,
-    },
-    {
       id: 2,
       room_number: "102",
       status: "DIRTY",
       arrival_date: "2027-01-10",
+      arrival_priority: "ARRIVING_TODAY",
       active_task: {
         id: 20,
         task_type: "CHECKOUT_CLEAN",
@@ -27,10 +21,11 @@ const SAMPLE_BOARD: BoardResponse = {
       },
     },
     {
-      id: 3,
-      room_number: "103",
-      status: "READY",
-      arrival_date: null,
+      id: 5,
+      room_number: "108",
+      status: "DIRTY",
+      arrival_date: "2027-01-11",
+      arrival_priority: "UPCOMING_ARRIVAL",
       active_task: null,
     },
     {
@@ -38,12 +33,29 @@ const SAMPLE_BOARD: BoardResponse = {
       room_number: "105",
       status: "DIRTY",
       arrival_date: null,
+      arrival_priority: "NO_SCHEDULED_ARRIVAL",
       active_task: {
         id: 21,
         task_type: "STAYOVER_CLEAN",
         status: "PENDING",
         cleaner: null,
       },
+    },
+    {
+      id: 1,
+      room_number: "101",
+      status: "OCCUPIED",
+      arrival_date: "2027-01-12",
+      arrival_priority: null,
+      active_task: null,
+    },
+    {
+      id: 3,
+      room_number: "103",
+      status: "READY",
+      arrival_date: "2027-01-11",
+      arrival_priority: null,
+      active_task: null,
     },
   ],
 };
@@ -70,21 +82,43 @@ describe("HousekeepingBoardPage", () => {
 
     const dirtySection = screen.getByRole("region", { name: /Dirty/i });
     expect(within(dirtySection).getByText("Room 102")).toBeInTheDocument();
+    expect(within(dirtySection).getByText("Arriving today")).toBeInTheDocument();
     expect(within(dirtySection).getByText("Arrival: 2027-01-10")).toBeInTheDocument();
     expect(within(dirtySection).getByText("CHECKOUT_CLEAN")).toBeInTheDocument();
     expect(within(dirtySection).getByText("Elena Navarro")).toBeInTheDocument();
+    expect(within(dirtySection).getByText("Room 108")).toBeInTheDocument();
+    expect(within(dirtySection).getByText("Upcoming arrival")).toBeInTheDocument();
     expect(within(dirtySection).getByText("Room 105")).toBeInTheDocument();
+    expect(within(dirtySection).getByText("No scheduled arrival")).toBeInTheDocument();
     expect(within(dirtySection).getByText("STAYOVER_CLEAN")).toBeInTheDocument();
     expect(within(dirtySection).getByText("Unassigned")).toBeInTheDocument();
 
+    const dirtyHeadings = within(dirtySection)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(dirtyHeadings).toEqual(["Room 102", "Room 108", "Room 105"]);
+
     const occupiedSection = screen.getByRole("region", { name: /Occupied/i });
     expect(within(occupiedSection).getByText("Room 101")).toBeInTheDocument();
+    expect(within(occupiedSection).getByText("Arrival: 2027-01-12")).toBeInTheDocument();
+    expect(
+      within(occupiedSection).queryByText("Arriving today")
+    ).not.toBeInTheDocument();
+    expect(
+      within(occupiedSection).queryByText("Upcoming arrival")
+    ).not.toBeInTheDocument();
     expect(
       within(occupiedSection).getByText("No active cleaning task")
     ).toBeInTheDocument();
 
     const readySection = screen.getByRole("region", { name: /Ready/i });
     expect(within(readySection).getByText("Room 103")).toBeInTheDocument();
+    expect(
+      within(readySection).queryByText("Upcoming arrival")
+    ).not.toBeInTheDocument();
+    expect(
+      within(readySection).queryByText("No scheduled arrival")
+    ).not.toBeInTheDocument();
     expect(
       within(readySection).getByText("No active cleaning task")
     ).toBeInTheDocument();
@@ -97,8 +131,8 @@ describe("HousekeepingBoardPage", () => {
     render(<HousekeepingBoardPage loadBoard={loadBoard} />);
     await screen.findByText("Room 101");
 
-    expect(screen.getByRole("button", { name: /All \(4\)/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Dirty \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /All \(5\)/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Dirty \(3\)/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Occupied \(1\)/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ready \(1\)/i })).toBeInTheDocument();
 
@@ -121,11 +155,12 @@ describe("HousekeepingBoardPage", () => {
   });
 
   it("shows empty board and empty status sections without errors", async () => {
+    const occupiedRoom = SAMPLE_BOARD.rooms[3];
     const loadBoard = vi
       .fn()
       .mockResolvedValueOnce({ rooms: [] })
       .mockResolvedValueOnce({
-        rooms: [SAMPLE_BOARD.rooms[0]],
+        rooms: [occupiedRoom],
       });
 
     const { rerender } = render(<HousekeepingBoardPage loadBoard={loadBoard} />);
@@ -134,7 +169,7 @@ describe("HousekeepingBoardPage", () => {
     ).toBeInTheDocument();
 
     const loadSingleRoom = vi.fn().mockResolvedValue({
-      rooms: [SAMPLE_BOARD.rooms[0]],
+      rooms: [occupiedRoom],
     });
     rerender(<HousekeepingBoardPage loadBoard={loadSingleRoom} />);
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -176,7 +211,7 @@ describe("HousekeepingBoardPage", () => {
     const user = userEvent.setup();
     const loadBoard = vi
       .fn()
-      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[0]] })
+      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[3]] })
       .mockResolvedValueOnce(SAMPLE_BOARD);
 
     render(<HousekeepingBoardPage loadBoard={loadBoard} />);
@@ -191,12 +226,13 @@ describe("HousekeepingBoardPage", () => {
 
   it("opens room details on selection, executes checkout -> assign -> complete with board refresh, and closes cleanly", async () => {
     const user = userEvent.setup();
-    const room101Occupied = SAMPLE_BOARD.rooms[0];
+    const room101Occupied = SAMPLE_BOARD.rooms[3];
     const room101Dirty = {
       id: 1,
       room_number: "101",
       status: "DIRTY" as const,
-      arrival_date: null,
+      arrival_date: "2027-01-12",
+      arrival_priority: "UPCOMING_ARRIVAL" as const,
       active_task: {
         id: 50,
         task_type: "CHECKOUT_CLEAN" as const,
@@ -215,7 +251,8 @@ describe("HousekeepingBoardPage", () => {
       id: 1,
       room_number: "101",
       status: "READY" as const,
-      arrival_date: null,
+      arrival_date: "2027-01-12",
+      arrival_priority: null,
       active_task: null,
     };
 
@@ -336,8 +373,8 @@ describe("HousekeepingBoardPage", () => {
     const user = userEvent.setup();
     const loadBoard = vi
       .fn()
-      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[0]] })
-      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[2]] });
+      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[3]] })
+      .mockResolvedValueOnce({ rooms: [SAMPLE_BOARD.rooms[4]] });
 
     render(<HousekeepingBoardPage loadBoard={loadBoard} />);
 
