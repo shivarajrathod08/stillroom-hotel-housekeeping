@@ -9,6 +9,10 @@ def test_booking_event_enums_have_expected_values():
     assert BookingEventType.CHECK_OUT.value == "CHECK_OUT"
     assert BookingEventStatus.APPLIED.value == "APPLIED"
     assert BookingEventStatus.IGNORED_STALE.value == "IGNORED_STALE"
+    assert (
+        BookingEventStatus.REJECTED_INVALID_STATE.value
+        == "REJECTED_INVALID_STATE"
+    )
 
 
 def test_booking_event_model_holds_expected_fields():

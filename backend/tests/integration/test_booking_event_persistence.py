@@ -64,3 +64,24 @@ def test_booking_event_enforces_unique_event_id_and_constraints(db_session: Sess
     with pytest.raises(IntegrityError):
         db_session.flush()
     db_session.rollback()
+
+
+def test_booking_event_persists_rejected_invalid_state_status(db_session: Session):
+    room = Room(room_number="973", status=RoomStatus.READY)
+    db_session.add(room)
+    db_session.flush()
+
+    occurred = datetime(2027, 1, 10, 11, 0, tzinfo=timezone.utc)
+    rejected = BookingEvent(
+        event_id="evt-rejected-persist-1",
+        room_id=room.id,
+        event_type=BookingEventType.CHECK_OUT,
+        occurred_at=occurred,
+        processing_status=BookingEventStatus.REJECTED_INVALID_STATE,
+    )
+    db_session.add(rejected)
+    db_session.flush()
+    db_session.expire_all()
+
+    persisted = db_session.query(BookingEvent).filter_by(id=rejected.id).one()
+    assert persisted.processing_status == BookingEventStatus.REJECTED_INVALID_STATE

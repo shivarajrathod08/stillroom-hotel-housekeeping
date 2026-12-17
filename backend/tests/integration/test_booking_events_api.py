@@ -522,3 +522,123 @@ def test_openapi_documents_booking_events_endpoint():
     paths = response.json()["paths"]
     assert "/api/v1/booking-events" in paths
     assert "post" in paths["/api/v1/booking-events"]
+
+
+@pytest.mark.parametrize(
+    ("room_number", "initial_status"),
+    [("102", RoomStatus.DIRTY), ("103", RoomStatus.READY)],
+)
+def test_invalid_checkout_for_non_occupied_room_persists_rejected_and_is_idempotent(
+    api_client: TestClient,
+    db_session: Session,
+    room_number: str,
+    initial_status: RoomStatus,
+):
+    reset_tables(db_session)
+    prior_event_ts = datetime(2027, 1, 9, 12, 0, tzinfo=timezone.utc)
+    room = Room(
+        room_number=room_number,
+        status=initial_status,
+        last_booking_event_at=prior_event_ts,
+    )
+    db_session.add(room)
+    db_session.flush()
+
+    payload = {
+        "event_id": f"e-invalid-co-{room_number}",
+        "event_type": "CHECK_OUT",
+        "room_id": room.id,
+        "occurred_at": "2027-01-10T10:00:00Z",
+    }
+
+    first = api_client.post("/api/v1/booking-events", json=payload)
+    assert first.status_code == 201
+    assert first.json()["processing_status"] == "REJECTED_INVALID_STATE"
+    assert first.json()["outcome"] == "REJECTED_INVALID_STATE"
+    assert first.json()["duplicate"] is False
+    assert first.json()["room"]["status"] == initial_status.value
+    assert first.json()["task"] is None
+
+    replay = api_client.post("/api/v1/booking-events", json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["processing_status"] == "REJECTED_INVALID_STATE"
+    assert replay.json()["outcome"] == "DUPLICATE"
+    assert replay.json()["duplicate"] is True
+    assert replay.json()["room"]["status"] == initial_status.value
+    assert replay.json()["task"] is None
+
+    conflict = api_client.post(
+        "/api/v1/booking-events",
+        json={
+            **payload,
+            "event_type": "CHECK_IN",
+        },
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "BOOKING_EVENT_CONFLICT"
+
+    db_session.expire_all()
+    persisted_room = db_session.query(Room).filter_by(id=room.id).one()
+    assert persisted_room.status == initial_status
+    assert persisted_room.last_booking_event_at == prior_event_ts
+    assert (
+        db_session.query(BookingEvent)
+        .filter_by(event_id=f"e-invalid-co-{room_number}")
+        .count()
+        == 1
+    )
+    assert db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 0
+
+
+def test_concurrent_invalid_checkout_events_persist_one_rejected_record():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="984", status=RoomStatus.READY)
+        setup_db.add(room)
+        setup_db.commit()
+        room_id = room.id
+
+    payload = {
+        "event_id": "e-concurrent-invalid-co",
+        "event_type": "CHECK_OUT",
+        "room_id": room_id,
+        "occurred_at": "2027-01-10T10:00:00Z",
+    }
+
+    def post_event():
+        client = TestClient(app)
+        return client.post("/api/v1/booking-events", json=payload)
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(post_event)
+            future_two = executor.submit(post_event)
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [200, 201]
+        outcomes = sorted([res_one.json()["outcome"], res_two.json()["outcome"]])
+        assert outcomes == ["DUPLICATE", "REJECTED_INVALID_STATE"]
+
+        with session_factory() as verify_db:
+            persisted_room = verify_db.query(Room).filter_by(id=room_id).one()
+            assert persisted_room.status == RoomStatus.READY
+            assert persisted_room.last_booking_event_at is None
+            persisted_event = (
+                verify_db.query(BookingEvent)
+                .filter_by(event_id="e-concurrent-invalid-co")
+                .one()
+            )
+            assert (
+                persisted_event.processing_status
+                == BookingEventStatus.REJECTED_INVALID_STATE
+            )
+            assert verify_db.query(CleaningTask).filter_by(room_id=room_id).count() == 0
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(BookingEvent).filter_by(room_id=room_id).delete()
+            cleanup_db.query(CleaningTask).filter_by(room_id=room_id).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()

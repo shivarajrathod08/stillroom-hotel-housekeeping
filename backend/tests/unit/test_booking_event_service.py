@@ -236,18 +236,35 @@ def test_ingest_checkout_rolls_back_when_task_creation_fails():
     event_repo.commit.assert_not_called()
 
 
-def test_ingest_checkout_on_dirty_room_raises_invalid_transition():
-    service, room_repo, task_repo, event_repo = build_service()
-    room = build_room(1, "101", RoomStatus.DIRTY)
-    room_repo.get_by_id_for_update.return_value = room
+def test_ingest_checkout_on_dirty_or_ready_room_persists_rejected_outcome():
+    for initial_status in (RoomStatus.DIRTY, RoomStatus.READY):
+        service, room_repo, task_repo, event_repo = build_service()
+        prior_ts = datetime(2027, 1, 9, 12, 0, tzinfo=timezone.utc)
+        room = build_room(
+            1,
+            "101",
+            initial_status,
+            last_booking_event_at=prior_ts,
+        )
+        room_repo.get_by_id_for_update.return_value = room
 
-    with pytest.raises(InvalidRoomTransitionError):
-        service.ingest_event(
-            event_id="evt-dirty-co",
+        result = service.ingest_event(
+            event_id=f"evt-invalid-co-{initial_status.value}",
             event_type=BookingEventType.CHECK_OUT,
             room_id=1,
             occurred_at=datetime(2027, 1, 10, 10, 0, tzinfo=timezone.utc),
         )
 
-    task_repo.save.assert_not_called()
-    event_repo.rollback.assert_called_once()
+        assert result.outcome == BookingEventOutcome.REJECTED_INVALID_STATE
+        assert result.duplicate is False
+        assert (
+            result.event.processing_status
+            == BookingEventStatus.REJECTED_INVALID_STATE
+        )
+        assert result.room.status == initial_status
+        assert result.room.last_booking_event_at == prior_ts
+        assert result.task is None
+        task_repo.save.assert_not_called()
+        event_repo.save.assert_called_once()
+        event_repo.commit.assert_called_once()
+        event_repo.rollback.assert_not_called()
