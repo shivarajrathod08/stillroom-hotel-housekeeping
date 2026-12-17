@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
-from app.domain.enums import RoomStatus, TaskStatus, TaskType
+from app.domain.enums import ArrivalPriority, RoomStatus, TaskStatus, TaskType
 from app.models.cleaner import Cleaner
 from app.models.cleaning_task import CleaningTask
 from app.models.room import Room
@@ -86,18 +86,21 @@ def test_get_board_maps_rooms_tasks_and_cleaners():
     result = service.get_board()
 
     assert len(result) == 3
-    assert result[0].room_number == "101"
-    assert result[0].arrival_date == date(2027, 1, 10)
-    assert result[0].active_task is None
+    assert [item.room_number for item in result] == ["102", "103", "101"]
+    assert result[0].active_task is not None
+    assert result[0].active_task.id == 10
+    assert result[0].active_task.cleaner is None
+    assert result[0].arrival_priority == ArrivalPriority.NO_SCHEDULED_ARRIVAL
     assert result[1].active_task is not None
-    assert result[1].active_task.id == 10
-    assert result[1].active_task.cleaner is None
-    assert result[2].active_task is not None
-    assert result[2].active_task.id == 11
-    assert result[2].active_task.status == TaskStatus.IN_PROGRESS
-    assert result[2].active_task.cleaner is not None
-    assert result[2].active_task.cleaner.id == 5
-    assert result[2].active_task.cleaner.name == "Elena Navarro"
+    assert result[1].active_task.id == 11
+    assert result[1].active_task.status == TaskStatus.IN_PROGRESS
+    assert result[1].active_task.cleaner is not None
+    assert result[1].active_task.cleaner.id == 5
+    assert result[1].active_task.cleaner.name == "Elena Navarro"
+    assert result[2].room_number == "101"
+    assert result[2].arrival_date == date(2027, 1, 10)
+    assert result[2].arrival_priority is None
+    assert result[2].active_task is None
 
 
 def test_get_board_excludes_completed_tasks_defensively():
@@ -115,3 +118,133 @@ def test_get_board_excludes_completed_tasks_defensively():
     assert len(result) == 1
     assert result[0].room_number == "104"
     assert result[0].active_task is None
+    assert result[0].arrival_priority is None
+
+
+def test_get_board_prioritizes_dirty_arrivals_before_occupied_and_ready():
+    room_repository = MagicMock(spec=RoomRepository)
+    fixed_utc_now = datetime(2027, 1, 10, 14, 0, tzinfo=timezone.utc)
+
+    rows = [
+        BoardRow(
+            room=build_room(1, "110", RoomStatus.READY, date(2027, 1, 10)),
+            active_task=build_task(100, 1, status=TaskStatus.COMPLETED, cleaner_id=1),
+            cleaner=build_cleaner(1, "Elena Navarro"),
+        ),
+        BoardRow(
+            room=build_room(2, "109", RoomStatus.READY, None),
+            active_task=None,
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(3, "108", RoomStatus.OCCUPIED, None),
+            active_task=None,
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(4, "107", RoomStatus.OCCUPIED, date(2027, 1, 11)),
+            active_task=None,
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(5, "106", RoomStatus.DIRTY, None),
+            active_task=None,
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(6, "104", RoomStatus.DIRTY, date(2027, 1, 13)),
+            active_task=build_task(101, 6),
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(7, "105", RoomStatus.DIRTY, date(2027, 1, 11)),
+            active_task=None,
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(8, "103", RoomStatus.DIRTY, date(2027, 1, 11)),
+            active_task=build_task(102, 8),
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(9, "102", RoomStatus.DIRTY, date(2027, 1, 10)),
+            active_task=build_task(103, 9),
+            cleaner=None,
+        ),
+        BoardRow(
+            room=build_room(10, "101", RoomStatus.DIRTY, date(2027, 1, 10)),
+            active_task=None,
+            cleaner=None,
+        ),
+    ]
+    room_repository.list_board_rows.return_value = rows
+    service = BoardService(
+        room_repository,
+        hotel_timezone="UTC",
+        now_provider=lambda: fixed_utc_now,
+    )
+
+    result = service.get_board()
+
+    assert [item.room_number for item in result] == [
+        "101",
+        "102",
+        "103",
+        "105",
+        "104",
+        "106",
+        "107",
+        "108",
+        "110",
+        "109",
+    ]
+    assert [item.arrival_priority for item in result] == [
+        ArrivalPriority.ARRIVING_TODAY,
+        ArrivalPriority.ARRIVING_TODAY,
+        ArrivalPriority.UPCOMING_ARRIVAL,
+        ArrivalPriority.UPCOMING_ARRIVAL,
+        ArrivalPriority.UPCOMING_ARRIVAL,
+        ArrivalPriority.NO_SCHEDULED_ARRIVAL,
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert result[0].active_task is None
+    assert result[8].active_task is None
+
+
+def test_get_board_uses_configured_hotel_timezone_at_date_boundary():
+    room_repository = MagicMock(spec=RoomRepository)
+    boundary_utc_now = datetime(2027, 1, 11, 3, 0, tzinfo=timezone.utc)
+
+    room_jan_10 = build_room(1, "101", RoomStatus.DIRTY, date(2027, 1, 10))
+    room_jan_11 = build_room(2, "102", RoomStatus.DIRTY, date(2027, 1, 11))
+    room_repository.list_board_rows.return_value = [
+        BoardRow(room=room_jan_10, active_task=None, cleaner=None),
+        BoardRow(room=room_jan_11, active_task=None, cleaner=None),
+    ]
+
+    utc_service = BoardService(
+        room_repository,
+        hotel_timezone="UTC",
+        now_provider=lambda: boundary_utc_now,
+    )
+    utc_board = utc_service.get_board()
+    assert [item.room_number for item in utc_board] == ["102", "101"]
+    assert [item.arrival_priority for item in utc_board] == [
+        ArrivalPriority.ARRIVING_TODAY,
+        ArrivalPriority.NO_SCHEDULED_ARRIVAL,
+    ]
+
+    ny_service = BoardService(
+        room_repository,
+        hotel_timezone="America/New_York",
+        now_provider=lambda: boundary_utc_now,
+    )
+    ny_board = ny_service.get_board()
+    assert [item.room_number for item in ny_board] == ["101", "102"]
+    assert [item.arrival_priority for item in ny_board] == [
+        ArrivalPriority.ARRIVING_TODAY,
+        ArrivalPriority.UPCOMING_ARRIVAL,
+    ]

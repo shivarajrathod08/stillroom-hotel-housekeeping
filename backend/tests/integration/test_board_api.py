@@ -66,18 +66,13 @@ def test_get_board_returns_all_seeded_rooms_in_deterministic_order(
     assert response.status_code == 200
     rooms = response.json()["rooms"]
     assert len(rooms) == len(INITIAL_ROOMS)
-    assert [room["room_number"] for room in rooms] == [
-        "101",
-        "102",
-        "103",
-        "104",
-        "105",
-        "106",
-        "107",
-        "108",
-        "109",
-        "110",
-    ]
+    dirty_numbers = [r["room_number"] for r in rooms if r["status"] == "DIRTY"]
+    occupied_numbers = [r["room_number"] for r in rooms if r["status"] == "OCCUPIED"]
+    ready_numbers = [r["room_number"] for r in rooms if r["status"] == "READY"]
+    assert [r["room_number"] for r in rooms] == dirty_numbers + occupied_numbers + ready_numbers
+    assert dirty_numbers == ["102", "105", "108"]
+    assert occupied_numbers == ["104", "101", "107"]
+    assert ready_numbers == ["106", "103", "109", "110"]
     for room in rooms:
         assert room["active_task"] is None
 
@@ -147,24 +142,12 @@ def test_get_board_sorts_out_of_order_rooms_and_includes_tasks_and_cleaners(
     assert response.status_code == 200
     assert query_count == 1
     rooms = response.json()["rooms"]
-    assert [r["room_number"] for r in rooms] == ["101", "102", "103", "104"]
+    assert [r["room_number"] for r in rooms] == ["103", "102", "101", "104"]
 
-    assert rooms[0]["status"] == "OCCUPIED"
-    assert rooms[0]["arrival_date"] == "2027-01-12"
-    assert rooms[0]["active_task"] is None
-
-    assert rooms[1]["status"] == "DIRTY"
-    assert rooms[1]["arrival_date"] is None
-    assert rooms[1]["active_task"] == {
-        "id": unassigned_task.id,
-        "task_type": "CHECKOUT_CLEAN",
-        "status": "PENDING",
-        "cleaner": None,
-    }
-
-    assert rooms[2]["status"] == "DIRTY"
-    assert rooms[2]["arrival_date"] == "2027-01-10"
-    assert rooms[2]["active_task"] == {
+    assert rooms[0]["status"] == "DIRTY"
+    assert rooms[0]["arrival_date"] == "2027-01-10"
+    assert rooms[0]["arrival_priority"] == "UPCOMING_ARRIVAL"
+    assert rooms[0]["active_task"] == {
         "id": assigned_task.id,
         "task_type": "STAYOVER_CLEAN",
         "status": "PENDING",
@@ -174,7 +157,23 @@ def test_get_board_sorts_out_of_order_rooms_and_includes_tasks_and_cleaners(
         },
     }
 
+    assert rooms[1]["status"] == "DIRTY"
+    assert rooms[1]["arrival_date"] is None
+    assert rooms[1]["arrival_priority"] == "NO_SCHEDULED_ARRIVAL"
+    assert rooms[1]["active_task"] == {
+        "id": unassigned_task.id,
+        "task_type": "CHECKOUT_CLEAN",
+        "status": "PENDING",
+        "cleaner": None,
+    }
+
+    assert rooms[2]["status"] == "OCCUPIED"
+    assert rooms[2]["arrival_date"] == "2027-01-12"
+    assert rooms[2]["arrival_priority"] is None
+    assert rooms[2]["active_task"] is None
+
     assert rooms[3]["status"] == "READY"
+    assert rooms[3]["arrival_priority"] is None
     assert rooms[3]["active_task"] is None
 
 
@@ -206,6 +205,7 @@ def test_get_board_reflects_checkout_assign_complete_without_mutating_state(
             "room_number": "101",
             "status": "DIRTY",
             "arrival_date": None,
+            "arrival_priority": "NO_SCHEDULED_ARRIVAL",
             "active_task": {
                 "id": task_id,
                 "task_type": "CHECKOUT_CLEAN",
@@ -226,6 +226,7 @@ def test_get_board_reflects_checkout_assign_complete_without_mutating_state(
             "room_number": "101",
             "status": "READY",
             "arrival_date": None,
+            "arrival_priority": None,
             "active_task": None,
         }
     ]
@@ -258,3 +259,41 @@ def test_get_board_database_error_returns_standardized_503():
         }
     }
     assert "stillroom_dev_password" not in response.text
+
+
+def test_get_board_respects_hotel_timezone_over_database_records(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_board_tables(db_session)
+    room_jan_10 = Room(
+        room_number="101",
+        status=RoomStatus.DIRTY,
+        arrival_date=date(2027, 1, 10),
+    )
+    room_jan_11 = Room(
+        room_number="102",
+        status=RoomStatus.DIRTY,
+        arrival_date=date(2027, 1, 11),
+    )
+    db_session.add_all([room_jan_10, room_jan_11])
+    db_session.flush()
+
+    boundary_now = datetime(2027, 1, 11, 3, 0, tzinfo=timezone.utc)
+
+    def override_ny_board() -> BoardService:
+        return BoardService(
+            RoomRepository(db_session),
+            hotel_timezone="America/New_York",
+            now_provider=lambda: boundary_now,
+        )
+
+    app.dependency_overrides[get_board_service] = override_ny_board
+    response = api_client.get("/api/v1/board")
+    assert response.status_code == 200
+    rooms = response.json()["rooms"]
+    assert [r["room_number"] for r in rooms] == ["101", "102"]
+    assert [r["arrival_priority"] for r in rooms] == [
+        "ARRIVING_TODAY",
+        "UPCOMING_ARRIVAL",
+    ]

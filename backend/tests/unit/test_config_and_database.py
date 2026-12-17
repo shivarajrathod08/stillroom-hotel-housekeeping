@@ -1,0 +1,31 @@
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings
+from app.core.database import normalize_database_url
+
+
+def test_settings_defaults_hotel_timezone_to_utc_and_validates_iana_zones():
+    default_settings = Settings()
+    assert default_settings.hotel_timezone == "UTC"
+
+    eastern_settings = Settings(hotel_timezone="America/New_York")
+    assert eastern_settings.hotel_timezone == "America/New_York"
+
+    with pytest.raises(ValidationError):
+        Settings(hotel_timezone="Invalid/Not_A_Timezone")
+
+
+def test_normalize_database_url_ensures_psycopg_driver():
+    assert (
+        normalize_database_url("postgres://user:pass@db.example:5432/stillroom")
+        == "postgresql+psycopg://user:pass@db.example:5432/stillroom"
+    )
+    assert (
+        normalize_database_url("postgresql://user:pass@db.example:5432/stillroom")
+        == "postgresql+psycopg://user:pass@db.example:5432/stillroom"
+    )
+    assert (
+        normalize_database_url("postgresql+psycopg://user:pass@localhost:5433/stillroom")
+        == "postgresql+psycopg://user:pass@localhost:5433/stillroom"
+    )
