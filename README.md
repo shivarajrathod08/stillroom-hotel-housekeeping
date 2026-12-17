@@ -138,6 +138,7 @@ All endpoints return JSON and standardize error payloads as `{"error": {"code": 
 | `GET` | `/api/v1/rooms/{room_id}` | Fetch single room details | `200`, `404`, `422`, `503` |
 | `POST` | `/api/v1/rooms/{room_id}/checkout` | Transition `OCCUPIED -> DIRTY` and create one `PENDING` task atomically | `200`, `404`, `409`, `422`, `503` |
 | `GET` | `/api/v1/cleaners` | List active cleaners | `200`, `500`, `503` |
+| `POST` | `/api/v1/tasks` | Create one `PENDING` cleaning task for a `DIRTY` room without an active task | `201`, `400`, `404`, `409`, `422`, `503` |
 | `PATCH` | `/api/v1/tasks/{task_id}/assign` | Assign an active cleaner to an unassigned `PENDING` task | `200`, `400`, `404`, `409`, `422`, `503` |
 | `POST` | `/api/v1/tasks/{task_id}/complete` | Complete assigned task and transition room `DIRTY -> READY` atomically | `200`, `404`, `409`, `422`, `503` |
 | `POST` | `/api/v1/guest-requests` | Persist a new guest request (`room_id`, `original_text`) | `201`, `400`, `404`, `422`, `503` |
@@ -153,10 +154,14 @@ Interactive OpenAPI documentation is available locally at `http://localhost:8000
 ## 6. Demo Credentials / Live URL
 
 - **Authentication**: Stillroom does not use user accounts or login screens for this operational take-home workflow; no demo credentials are required.
+- **Deployed URLs**:
+  - Frontend Dashboard (Vercel): `https://stillroom-hotel-housekeeping.vercel.app/`
+  - Guest Requests Inbox (Vercel): `https://stillroom-hotel-housekeeping.vercel.app/guest-requests`
+  - Backend Health Check (Render): `https://stillroom-api-hvkq.onrender.com/api/v1/health`
 - **Local URLs**:
   - Frontend Board: `http://localhost:5173/`
   - Guest Requests Inbox: `http://localhost:5173/guest-requests`
   - Backend Health Check: `http://localhost:8000/api/v1/health`
-- **Public Deployment Status & Blueprints**: Deployment provider credentials (Render/Vercel/Git remote) were not connected in this environment, so no live public URL has been provisioned from here. Deployment artifacts are ready in the repository:
-  - **Backend + PostgreSQL (Render)**: [render.yaml](render.yaml) and [backend/Dockerfile](backend/Dockerfile) configure PostgreSQL 16, `alembic upgrade head`, idempotent `python -m app.db.seed`, Uvicorn startup, and `/api/v1/health` monitoring. Set `CORS_ORIGINS` to your deployed Vercel origin (and optionally `LLM_PROVIDER=gemini` with `LLM_API_KEY`).
-  - **Frontend (Vercel)**: [frontend/vercel.json](frontend/vercel.json) enables SPA routing for `/guest-requests` refreshes. Deploy with root directory `frontend`, build command `npm run build`, output directory `dist`, and environment variable `VITE_API_BASE_URL` pointing to the deployed Render API URL.
+- **Deployment Configuration**:
+  - **Backend + PostgreSQL (Render)**: [render.yaml](render.yaml) and [backend/Dockerfile](backend/Dockerfile) configure Python `3.12.3`, PostgreSQL 16, `alembic upgrade head`, idempotent `python -m app.db.seed`, Uvicorn startup, and `/api/v1/health` monitoring.
+  - **Frontend (Vercel)**: [frontend/vercel.json](frontend/vercel.json) enables SPA routing for `/guest-requests` refreshes, built via `npm run build` (`dist` output) with `VITE_API_BASE_URL` pointing to the deployed Render API URL.
