@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { FormField } from "../../components/ui/FormField";
-import { ApiClientError } from "../../services/apiClient";
+import { toClientError } from "../../lib/formatters";
+import type { ApiClientError } from "../../services/apiClient";
 import { createGuestRequest } from "../../services/guestRequestService";
 import type {
   CreateGuestRequestPayload,
@@ -19,17 +20,6 @@ export interface GuestRequestFormProps {
   ) => Promise<GuestRequest>;
   onCreated: (created: GuestRequest) => Promise<void> | void;
   onCancel: () => void;
-}
-
-function toClientError(error: unknown): ApiClientError {
-  if (error instanceof ApiClientError) {
-    return error;
-  }
-  return new ApiClientError({
-    status: null,
-    code: "UNKNOWN_ERROR",
-    message: "Unable to save the guest request. Please try again.",
-  });
 }
 
 export function GuestRequestForm({
@@ -83,7 +73,9 @@ export function GuestRequestForm({
       setOriginalText("");
       await onCreated(created);
     } catch (error) {
-      setSubmitError(toClientError(error));
+      setSubmitError(
+        toClientError(error, "Unable to save the guest request. Please try again.")
+      );
     } finally {
       setIsSubmitting(false);
     }

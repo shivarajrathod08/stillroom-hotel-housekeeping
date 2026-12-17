@@ -3,7 +3,8 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { StatusBadge } from "../../components/ui/StatusBadge";
-import { ApiClientError } from "../../services/apiClient";
+import { toClientError } from "../../lib/formatters";
+import type { ApiClientError } from "../../services/apiClient";
 import { fetchActiveCleaners } from "../../services/cleanerService";
 import { checkoutRoom } from "../../services/roomService";
 import { assignCleaner, completeTask } from "../../services/taskService";
@@ -27,17 +28,6 @@ export interface RoomDetailsPanelProps {
 }
 
 type PendingConfirmation = "checkout" | "complete" | null;
-
-function toClientError(error: unknown, fallbackMessage: string): ApiClientError {
-  if (error instanceof ApiClientError) {
-    return error;
-  }
-  return new ApiClientError({
-    status: null,
-    code: "UNKNOWN_ERROR",
-    message: fallbackMessage,
-  });
-}
 
 export function RoomDetailsPanel({
   room,
