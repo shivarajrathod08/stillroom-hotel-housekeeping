@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -623,6 +624,120 @@ def test_concurrent_create_task_creates_single_active_task_and_returns_409():
     finally:
         with session_factory() as cleanup_db:
             cleanup_db.query(CleaningTask).filter_by(room_id=room_id).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()
+
+
+def test_concurrent_assign_cleaner_requests_return_200_and_409():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="990", status=RoomStatus.DIRTY)
+        cleaner_one = Cleaner(name="Concurrent Cleaner One", active=True)
+        cleaner_two = Cleaner(name="Concurrent Cleaner Two", active=True)
+        setup_db.add_all([room, cleaner_one, cleaner_two])
+        setup_db.flush()
+        task = CleaningTask(
+            room_id=room.id,
+            task_type=TaskType.CHECKOUT_CLEAN,
+            status=TaskStatus.PENDING,
+        )
+        setup_db.add(task)
+        setup_db.commit()
+        room_id = room.id
+        task_id = task.id
+        c1_id = cleaner_one.id
+        c2_id = cleaner_two.id
+
+    barrier = Barrier(2)
+
+    def patch_assign(target_cleaner_id: int):
+        client = TestClient(app, raise_server_exceptions=False)
+        barrier.wait(timeout=5)
+        return client.patch(
+            f"/api/v1/tasks/{task_id}/assign",
+            json={"cleaner_id": target_cleaner_id},
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(patch_assign, c1_id)
+            future_two = executor.submit(patch_assign, c2_id)
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [200, 409]
+        winner = res_one if res_one.status_code == 200 else res_two
+        conflict = res_one if res_one.status_code == 409 else res_two
+        assert conflict.json()["error"]["code"] == "TASK_ALREADY_ASSIGNED"
+
+        with session_factory() as verify_db:
+            persisted = verify_db.query(CleaningTask).filter_by(id=task_id).one()
+            assert persisted.cleaner_id == winner.json()["cleaner_id"]
+            assert persisted.status == TaskStatus.PENDING
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(CleaningTask).filter_by(id=task_id).delete()
+            cleanup_db.query(Cleaner).filter(Cleaner.id.in_([c1_id, c2_id])).delete()
+            cleanup_db.query(Room).filter_by(id=room_id).delete()
+            cleanup_db.commit()
+
+
+def test_concurrent_complete_task_requests_return_200_and_409():
+    app.dependency_overrides.clear()
+    session_factory = get_session_factory()
+    with session_factory() as setup_db:
+        room = Room(room_number="991", status=RoomStatus.DIRTY)
+        cleaner = Cleaner(name="Concurrent Completer", active=True)
+        setup_db.add_all([room, cleaner])
+        setup_db.flush()
+        task = CleaningTask(
+            room_id=room.id,
+            cleaner_id=cleaner.id,
+            task_type=TaskType.CHECKOUT_CLEAN,
+            status=TaskStatus.PENDING,
+        )
+        setup_db.add(task)
+        setup_db.commit()
+        room_id = room.id
+        cleaner_id = cleaner.id
+        task_id = task.id
+
+    barrier = Barrier(2)
+
+    def post_complete():
+        client = TestClient(app, raise_server_exceptions=False)
+        barrier.wait(timeout=5)
+        return client.post(f"/api/v1/tasks/{task_id}/complete")
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_one = executor.submit(post_complete)
+            future_two = executor.submit(post_complete)
+            res_one = future_one.result()
+            res_two = future_two.result()
+
+        statuses = sorted([res_one.status_code, res_two.status_code])
+        assert statuses == [200, 409]
+        winner = res_one if res_one.status_code == 200 else res_two
+        conflict = res_one if res_one.status_code == 409 else res_two
+        assert conflict.json()["error"]["code"] == "TASK_ALREADY_COMPLETED"
+
+        with session_factory() as verify_db:
+            persisted_task = verify_db.query(CleaningTask).filter_by(id=task_id).one()
+            persisted_room = verify_db.query(Room).filter_by(id=room_id).one()
+            assert persisted_task.status == TaskStatus.COMPLETED
+            assert persisted_task.completed_at is not None
+            assert (
+                persisted_task.completed_at
+                == datetime.fromisoformat(winner.json()["task"]["completed_at"])
+            )
+            assert persisted_room.status == RoomStatus.READY
+    finally:
+        with session_factory() as cleanup_db:
+            cleanup_db.query(CleaningTask).filter_by(id=task_id).delete()
+            cleanup_db.query(Cleaner).filter_by(id=cleaner_id).delete()
             cleanup_db.query(Room).filter_by(id=room_id).delete()
             cleanup_db.commit()
 

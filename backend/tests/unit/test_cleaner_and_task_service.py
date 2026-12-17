@@ -96,7 +96,7 @@ def test_assign_active_cleaner_to_pending_task_succeeds():
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=None)
     original_updated_at = task.updated_at
     cleaner = build_cleaner(5, "Elena Navarro", active=True)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
 
     assigned = service.assign_cleaner(task_id=1, cleaner_id=5)
@@ -105,19 +105,22 @@ def test_assign_active_cleaner_to_pending_task_succeeds():
     assert assigned.status == TaskStatus.PENDING
     assert assigned.updated_at > original_updated_at
     assert assigned.updated_at.tzinfo is not None
+    task_repository.get_by_id_for_update.assert_called_once_with(1)
     task_repository.save.assert_called_once_with(task)
     task_repository.commit.assert_called_once_with()
 
 
 def test_assign_cleaner_raises_404_when_task_missing():
     service, task_repository, _, _ = build_task_service()
-    task_repository.get_by_id.return_value = None
+    task_repository.get_by_id_for_update.return_value = None
 
     with pytest.raises(TaskNotFoundError) as exc_info:
         service.assign_cleaner(task_id=999, cleaner_id=1)
 
     assert exc_info.value.code == "TASK_NOT_FOUND"
     assert exc_info.value.status_code == 404
+    task_repository.get_by_id_for_update.assert_called_once_with(999)
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -125,7 +128,7 @@ def test_assign_cleaner_raises_404_when_task_missing():
 def test_assign_cleaner_raises_404_when_cleaner_missing():
     service, task_repository, cleaner_repository, _ = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=None)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = None
 
     with pytest.raises(CleanerNotFoundError) as exc_info:
@@ -134,6 +137,7 @@ def test_assign_cleaner_raises_404_when_cleaner_missing():
     assert exc_info.value.code == "CLEANER_NOT_FOUND"
     assert exc_info.value.status_code == 404
     assert task.cleaner_id is None
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -142,7 +146,7 @@ def test_assign_cleaner_raises_409_when_cleaner_inactive():
     service, task_repository, cleaner_repository, _ = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=None)
     cleaner = build_cleaner(5, "Marcus Vance", active=False)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
 
     with pytest.raises(InactiveCleanerError) as exc_info:
@@ -151,6 +155,7 @@ def test_assign_cleaner_raises_409_when_cleaner_inactive():
     assert exc_info.value.code == "CLEANER_INACTIVE"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id is None
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -159,7 +164,7 @@ def test_assign_cleaner_raises_409_when_cleaner_inactive():
 def test_assign_cleaner_raises_409_when_task_not_pending(status: TaskStatus):
     service, task_repository, _, _ = build_task_service()
     task = build_task(1, status=status, cleaner_id=None)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
 
     with pytest.raises(InvalidTaskTransitionError) as exc_info:
         service.assign_cleaner(task_id=1, cleaner_id=5)
@@ -167,6 +172,7 @@ def test_assign_cleaner_raises_409_when_task_not_pending(status: TaskStatus):
     assert exc_info.value.code == "INVALID_TASK_TRANSITION"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id is None
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -174,7 +180,7 @@ def test_assign_cleaner_raises_409_when_task_not_pending(status: TaskStatus):
 def test_assign_cleaner_raises_409_when_task_already_assigned():
     service, task_repository, _, _ = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=3)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
 
     with pytest.raises(TaskAlreadyAssignedError) as exc_info:
         service.assign_cleaner(task_id=1, cleaner_id=5)
@@ -182,6 +188,7 @@ def test_assign_cleaner_raises_409_when_task_already_assigned():
     assert exc_info.value.code == "TASK_ALREADY_ASSIGNED"
     assert exc_info.value.status_code == 409
     assert task.cleaner_id == 3
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
 
@@ -190,7 +197,7 @@ def test_assign_cleaner_rolls_back_when_persistence_fails():
     service, task_repository, cleaner_repository, _ = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=None)
     cleaner = build_cleaner(5, "Elena Navarro", active=True)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
     task_repository.commit.side_effect = RuntimeError("db failure")
 
@@ -208,9 +215,9 @@ def test_complete_assigned_pending_task_marks_completed_and_room_ready():
     cleaner = build_cleaner(5, "Elena Navarro", active=True)
     room = build_room(10, status=RoomStatus.DIRTY)
     original_room_updated_at = room.updated_at
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
-    room_repository.get_by_id.return_value = room
+    room_repository.get_by_id_for_update.return_value = room
 
     result = service.complete_task(task_id=1)
 
@@ -223,6 +230,8 @@ def test_complete_assigned_pending_task_marks_completed_and_room_ready():
     assert result.room.status == RoomStatus.READY
     assert result.room.updated_at > original_room_updated_at
     assert result.room.updated_at.tzinfo is not None
+    task_repository.get_by_id_for_update.assert_called_once_with(1)
+    room_repository.get_by_id_for_update.assert_called_once_with(10)
     task_repository.save.assert_called_once_with(task)
     room_repository.save.assert_called_once_with(room)
     task_repository.commit.assert_called_once_with()
@@ -230,13 +239,14 @@ def test_complete_assigned_pending_task_marks_completed_and_room_ready():
 
 def test_complete_task_raises_404_when_task_missing():
     service, task_repository, _, room_repository = build_task_service()
-    task_repository.get_by_id.return_value = None
+    task_repository.get_by_id_for_update.return_value = None
 
     with pytest.raises(TaskNotFoundError) as exc_info:
         service.complete_task(task_id=999)
 
     assert exc_info.value.code == "TASK_NOT_FOUND"
     assert exc_info.value.status_code == 404
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
@@ -245,13 +255,14 @@ def test_complete_task_raises_404_when_task_missing():
 def test_complete_task_raises_409_when_already_completed():
     service, task_repository, _, room_repository = build_task_service()
     task = build_task(1, status=TaskStatus.COMPLETED, cleaner_id=5)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
 
     with pytest.raises(TaskAlreadyCompletedError) as exc_info:
         service.complete_task(task_id=1)
 
     assert exc_info.value.code == "TASK_ALREADY_COMPLETED"
     assert exc_info.value.status_code == 409
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
     task_repository.commit.assert_not_called()
@@ -260,13 +271,14 @@ def test_complete_task_raises_409_when_already_completed():
 def test_complete_task_raises_409_when_task_in_progress():
     service, task_repository, _, room_repository = build_task_service()
     task = build_task(1, status=TaskStatus.IN_PROGRESS, cleaner_id=5)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
 
     with pytest.raises(InvalidTaskTransitionError) as exc_info:
         service.complete_task(task_id=1)
 
     assert exc_info.value.code == "INVALID_TASK_TRANSITION"
     assert exc_info.value.status_code == 409
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -274,13 +286,14 @@ def test_complete_task_raises_409_when_task_in_progress():
 def test_complete_task_raises_409_when_task_unassigned():
     service, task_repository, _, room_repository = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=None)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
 
     with pytest.raises(TaskNotAssignedError) as exc_info:
         service.complete_task(task_id=1)
 
     assert exc_info.value.code == "TASK_NOT_ASSIGNED"
     assert exc_info.value.status_code == 409
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -289,7 +302,7 @@ def test_complete_task_raises_409_when_cleaner_inactive():
     service, task_repository, cleaner_repository, room_repository = build_task_service()
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=5)
     cleaner = build_cleaner(5, "Marcus Vance", active=False)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
 
     with pytest.raises(InactiveCleanerError) as exc_info:
@@ -297,6 +310,7 @@ def test_complete_task_raises_409_when_cleaner_inactive():
 
     assert exc_info.value.code == "CLEANER_INACTIVE"
     assert exc_info.value.status_code == 409
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -307,9 +321,9 @@ def test_complete_task_raises_409_when_room_not_dirty(room_status: RoomStatus):
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=5, room_id=10)
     cleaner = build_cleaner(5, "Elena Navarro", active=True)
     room = build_room(10, status=room_status)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
-    room_repository.get_by_id.return_value = room
+    room_repository.get_by_id_for_update.return_value = room
 
     with pytest.raises(InvalidRoomTransitionError) as exc_info:
         service.complete_task(task_id=1)
@@ -318,6 +332,7 @@ def test_complete_task_raises_409_when_room_not_dirty(room_status: RoomStatus):
     assert exc_info.value.status_code == 409
     assert task.status == TaskStatus.PENDING
     assert room.status == room_status
+    task_repository.rollback.assert_called_once_with()
     task_repository.save.assert_not_called()
     room_repository.save.assert_not_called()
 
@@ -327,9 +342,9 @@ def test_complete_task_rolls_back_when_room_save_fails():
     task = build_task(1, status=TaskStatus.PENDING, cleaner_id=5, room_id=10)
     cleaner = build_cleaner(5, "Elena Navarro", active=True)
     room = build_room(10, status=RoomStatus.DIRTY)
-    task_repository.get_by_id.return_value = task
+    task_repository.get_by_id_for_update.return_value = task
     cleaner_repository.get_by_id.return_value = cleaner
-    room_repository.get_by_id.return_value = room
+    room_repository.get_by_id_for_update.return_value = room
     room_repository.save.side_effect = RuntimeError("room save failed")
 
     with pytest.raises(RuntimeError):
