@@ -74,7 +74,7 @@ Copy `.env.example` to `.env` (or configure `backend/.env` and `frontend/.env`):
 | `LLM_CONFIDENCE_THRESHOLD` | `0.7` | Confidence threshold below which `needs_clarification` is forced `true` |
 | `LLM_GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Gemini API base URL |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | Backend base URL for Vite frontend |
-| `VITE_API_TIMEOUT_MS` | `20000` | Frontend HTTP request timeout in ms |
+| `VITE_API_TIMEOUT_MS` | `45000` | Frontend HTTP request timeout in ms |
 
 **LLM Provider & Fallback Behavior**: When `LLM_PROVIDER=none` or `LLM_API_KEY` is blank, the application starts normally. Clicking **Run AI Interpretation** returns a standardized `503` error (`LLM_PROVIDER_UNAVAILABLE`), displays an informative banner explaining that AI interpretation is unavailable, preserves `original_text` unchanged, and keeps the full manual staff review workflow (`APPROVE`, `REJECT`, `NEEDS_CLARIFICATION`) operational.
 

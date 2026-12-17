@@ -1,4 +1,4 @@
-const DEFAULT_API_TIMEOUT_MS = 20000;
+const DEFAULT_API_TIMEOUT_MS = 45000;
 
 export interface FrontendEnvConfig {
   apiBaseUrl: string;
