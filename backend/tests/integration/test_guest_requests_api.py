@@ -1,13 +1,20 @@
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.v1.guest_requests import get_llm_provider
 from app.core.database import get_db
 from app.domain.enums import GuestRequestStatus, RoomStatus
+from app.integrations.llm_provider import (
+    LLMAuthenticationError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
 from app.main import app
 from app.models.cleaning_task import CleaningTask
 from app.models.guest_request import MAX_GUEST_REQUEST_LENGTH, GuestRequest
@@ -410,3 +417,292 @@ def test_openapi_documents_guest_request_endpoints():
         "409"
         in paths["/api/v1/guest-requests/{request_id}/review"]["post"]["responses"]
     )
+
+
+class StubLLMProvider:
+    def __init__(self, response: str | Exception) -> None:
+        self.response = response
+        self.calls = 0
+
+    def interpret_guest_request(self, original_text: str) -> str:
+        self.calls += 1
+        if isinstance(self.response, Exception):
+            raise self.response
+        return self.response
+
+
+def test_interpret_guest_request_persists_structured_data_in_postgresql(
+    db_session: Session,
+):
+    reset_tables(db_session)
+    old = datetime(2026, 5, 1, 9, 0, tzinfo=timezone.utc)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    original_text = "Can I have extra towels, and please skip cleaning today."
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text=original_text,
+        status=GuestRequestStatus.PENDING_REVIEW,
+        created_at=old,
+        updated_at=old,
+    )
+    db_session.add(guest_request)
+    db_session.flush()
+
+    stub = StubLLMProvider(
+        json.dumps(
+            {
+                "summary": "Guest asked for extra towels and to skip cleaning today.",
+                "requested_items": [
+                    {"item_name": "extra towels", "quantity": None, "notes": None}
+                ],
+                "cleaning_preference": "SKIP_CLEANING",
+                "special_instructions": "Skip housekeeping today.",
+                "confidence": 0.93,
+                "needs_clarification": False,
+                "clarification_reason": None,
+            }
+        )
+    )
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_llm_provider] = lambda: stub
+    try:
+        client = TestClient(app)
+        response = client.post(f"/api/v1/guest-requests/{guest_request.id}/interpret")
+        repeat = client.post(f"/api/v1/guest-requests/{guest_request.id}/interpret")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["original_text"] == original_text
+    assert body["status"] == "PENDING_REVIEW"
+    assert body["interpreted_data"]["cleaning_preference"] == "SKIP_CLEANING"
+    assert body["interpreted_data"]["requested_items"][0]["item_name"] == "extra towels"
+    assert body["interpreted_data"]["requested_items"][0]["quantity"] is None
+    assert datetime.fromisoformat(body["updated_at"]) > old
+    assert repeat.status_code == 409
+    assert repeat.json()["error"]["code"] == "GUEST_REQUEST_ALREADY_INTERPRETED"
+    assert stub.calls == 1
+
+    db_session.expire_all()
+    persisted = db_session.query(GuestRequest).filter_by(id=guest_request.id).one()
+    refreshed_room = db_session.query(Room).filter_by(id=room.id).one()
+    assert persisted.interpreted_data is not None
+    assert persisted.interpreted_data["cleaning_preference"] == "SKIP_CLEANING"
+    assert persisted.status == GuestRequestStatus.PENDING_REVIEW
+    assert refreshed_room.status == RoomStatus.OCCUPIED
+    assert db_session.query(CleaningTask).filter_by(room_id=room.id).count() == 0
+
+
+def test_interpret_low_confidence_persists_clarification_needed(
+    db_session: Session,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text="Maybe later if possible.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add(guest_request)
+    db_session.flush()
+
+    stub = StubLLMProvider(
+        json.dumps(
+            {
+                "summary": "Ambiguous timing request.",
+                "requested_items": [],
+                "cleaning_preference": "NO_PREFERENCE",
+                "special_instructions": None,
+                "confidence": 0.4,
+                "needs_clarification": False,
+                "clarification_reason": None,
+            }
+        )
+    )
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_llm_provider] = lambda: stub
+    try:
+        client = TestClient(app)
+        response = client.post(f"/api/v1/guest-requests/{guest_request.id}/interpret")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["interpreted_data"]["needs_clarification"] is True
+    assert response.json()["interpreted_data"]["clarification_reason"] is not None
+
+
+def test_interpret_unconfigured_provider_returns_503_and_allows_manual_review(
+    api_client: TestClient,
+    db_session: Session,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text="Extra pillows please.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add(guest_request)
+    db_session.flush()
+
+    interpret_response = api_client.post(
+        f"/api/v1/guest-requests/{guest_request.id}/interpret"
+    )
+    assert interpret_response.status_code == 503
+    assert interpret_response.json()["error"]["code"] == "AI_PROVIDER_UNAVAILABLE"
+
+    db_session.expire_all()
+    persisted = db_session.query(GuestRequest).filter_by(id=guest_request.id).one()
+    assert persisted.interpreted_data is None
+    assert persisted.original_text == "Extra pillows please."
+
+    review_response = api_client.post(
+        f"/api/v1/guest-requests/{guest_request.id}/review",
+        json={"staff_notes": "Manually reviewed while AI unavailable."},
+    )
+    assert review_response.status_code == 200
+    assert review_response.json()["status"] == "REVIEWED"
+
+
+def test_interpret_provider_failures_and_malformed_json_preserve_request(
+    db_session: Session,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text="Need fresh towels.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add(guest_request)
+    db_session.flush()
+
+    cases = [
+        ("{bad json", 502, "AI_INTERPRETATION_INVALID"),
+        (LLMTimeoutError("timed out"), 503, "AI_PROVIDER_UNAVAILABLE"),
+        (LLMRateLimitError("429"), 503, "AI_PROVIDER_RATE_LIMITED"),
+        (
+            LLMAuthenticationError("secret-key-xyz"),
+            503,
+            "AI_PROVIDER_UNAVAILABLE",
+        ),
+    ]
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        for outcome, expected_status, expected_code in cases:
+            app.dependency_overrides[get_llm_provider] = lambda o=outcome: StubLLMProvider(o)
+            client = TestClient(app)
+            response = client.post(
+                f"/api/v1/guest-requests/{guest_request.id}/interpret"
+            )
+            assert response.status_code == expected_status
+            assert response.json()["error"]["code"] == expected_code
+            assert "secret-key-xyz" not in response.text
+    finally:
+        app.dependency_overrides.clear()
+
+    db_session.expire_all()
+    persisted = db_session.query(GuestRequest).filter_by(id=guest_request.id).one()
+    assert persisted.interpreted_data is None
+
+
+def test_interpret_missing_and_invalid_id_and_db_rollback(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    reset_tables(db_session)
+    room = Room(room_number="101", status=RoomStatus.OCCUPIED)
+    db_session.add(room)
+    db_session.flush()
+    guest_request = GuestRequest(
+        room_id=room.id,
+        original_text="Extra blanket please.",
+        status=GuestRequestStatus.PENDING_REVIEW,
+    )
+    db_session.add(guest_request)
+    db_session.commit()
+    request_id = guest_request.id
+
+    stub = StubLLMProvider(
+        json.dumps(
+            {
+                "summary": "Guest asked for an extra blanket.",
+                "requested_items": [
+                    {"item_name": "blanket", "quantity": 1, "notes": None}
+                ],
+                "cleaning_preference": "NO_PREFERENCE",
+                "special_instructions": None,
+                "confidence": 0.95,
+                "needs_clarification": False,
+                "clarification_reason": None,
+            }
+        )
+    )
+
+    def failing_commit(self: GuestRequestRepository) -> None:
+        raise SQLAlchemyError("simulated interpret commit error")
+
+    monkeypatch.setattr(GuestRequestRepository, "commit", failing_commit)
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_llm_provider] = lambda: stub
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        missing = client.post("/api/v1/guest-requests/999999/interpret")
+        invalid = client.post("/api/v1/guest-requests/0/interpret")
+        failed_db = client.post(f"/api/v1/guest-requests/{request_id}/interpret")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "GUEST_REQUEST_NOT_FOUND"
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert failed_db.status_code == 500
+    assert failed_db.json()["error"]["code"] == "DATABASE_ERROR"
+
+    db_session.expire_all()
+    persisted = db_session.query(GuestRequest).filter_by(id=request_id).one()
+    assert persisted.interpreted_data is None
+
+
+def test_openapi_documents_interpret_endpoint_and_schema():
+    client = TestClient(app)
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    paths = schema["paths"]
+    assert "/api/v1/guest-requests/{request_id}/interpret" in paths
+    interpret_responses = paths["/api/v1/guest-requests/{request_id}/interpret"][
+        "post"
+    ]["responses"]
+    for code in ("200", "404", "409", "422", "502", "503"):
+        assert code in interpret_responses
+    assert "GuestRequestInterpretation" in schema["components"]["schemas"]
+
