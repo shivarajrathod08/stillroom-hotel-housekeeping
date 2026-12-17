@@ -219,6 +219,30 @@ describe("apiClient", () => {
     });
   });
 
+  it("aborts slow responses after timeoutMs without automatic retries", async () => {
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        })
+    );
+    const client = createApiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 15,
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.post(API_ENDPOINTS.roomCheckout(1))).rejects.toMatchObject({
+      status: null,
+      code: "REQUEST_TIMEOUT",
+      isTimeout: true,
+      isNetworkError: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("handles invalid JSON responses safely", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response("<html>502 Bad Gateway</html>", {
