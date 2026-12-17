@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "./app/AppShell";
 import { NotFoundPage } from "./app/NotFoundPage";
 import { matchRoute } from "./app/routes";
-import { GuestRequestsFoundationPage } from "./features/guest-requests/GuestRequestsFoundationPage";
+import { GuestRequestsPage } from "./features/guest-requests/GuestRequestsPage";
 import { HousekeepingBoardPage } from "./features/rooms/HousekeepingBoardPage";
 
 export default function App() {
@@ -30,9 +30,7 @@ export default function App() {
   return (
     <AppShell currentRoute={currentRoute} onNavigate={navigate}>
       {currentRoute === "board" ? <HousekeepingBoardPage /> : null}
-      {currentRoute === "guestRequests" ? (
-        <GuestRequestsFoundationPage />
-      ) : null}
+      {currentRoute === "guestRequests" ? <GuestRequestsPage /> : null}
       {currentRoute === "notFound" ? (
         <NotFoundPage onNavigate={navigate} />
       ) : null}

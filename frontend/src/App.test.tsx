@@ -8,7 +8,15 @@ describe("App shell and routing", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
     vi.restoreAllMocks();
-    vi.spyOn(apiClient, "get").mockResolvedValue({ rooms: [] });
+    vi.spyOn(apiClient, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/v1/guest-requests")) {
+        return { items: [], total: 0, limit: 100, offset: 0 };
+      }
+      if (path === "/api/v1/rooms") {
+        return [];
+      }
+      return { rooms: [] };
+    });
   });
 
   it("renders Stillroom application shell with primary navigation", async () => {
@@ -42,7 +50,7 @@ describe("App shell and routing", () => {
     expect(await screen.findByText("No rooms available")).toBeInTheDocument();
   });
 
-  it("renders the Guest Requests foundation route at /guest-requests", () => {
+  it("renders the Guest Requests route at /guest-requests", async () => {
     window.history.replaceState({}, "", "/guest-requests");
     render(<App />);
 
@@ -53,6 +61,9 @@ describe("App shell and routing", () => {
       name: "Guest Requests",
     });
     expect(requestLinks[0]).toHaveAttribute("aria-current", "page");
+    expect(
+      await screen.findByRole("heading", { name: "No guest requests yet" })
+    ).toBeInTheDocument();
   });
 
   it("navigates between Housekeeping Board and Guest Requests views", async () => {
@@ -69,6 +80,9 @@ describe("App shell and routing", () => {
     expect(window.location.pathname).toBe("/guest-requests");
     expect(
       screen.getByRole("heading", { name: "Guest Requests" })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "No guest requests yet" })
     ).toBeInTheDocument();
 
     await user.click(

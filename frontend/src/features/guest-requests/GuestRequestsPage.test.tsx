@@ -74,7 +74,7 @@ describe("GuestRequestsPage", () => {
     render(
       <GuestRequestsPage
         onLoadRequests={neverResolving}
-        onLoadRooms={vi.fn().mockResolvedValue(SAMPLE_ROOMS)}
+        onLoadRooms={() => new Promise<Room[]>(() => undefined)}
       />
     );
 
@@ -211,7 +211,7 @@ describe("GuestRequestsPage", () => {
     await screen.findByText(/Room 101/i);
     await user.click(screen.getByRole("button", { name: /\+ New Request/i }));
 
-    await user.selectOptions(screen.getByLabelText(/Room/i), "1");
+    await user.selectOptions(screen.getByLabelText(/^Room/i), "1");
     await user.type(
       screen.getByLabelText(/Guest Message/i),
       "Need a baby crib please."
