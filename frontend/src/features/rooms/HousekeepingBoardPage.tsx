@@ -3,7 +3,13 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { SkeletonCard } from "../../components/ui/SkeletonCard";
 import type { BoardLoader } from "../../services/boardService";
-import type { RoomStatus } from "../../types/api";
+import type {
+  CheckoutResponse,
+  Cleaner,
+  CleaningTask,
+  RoomStatus,
+  TaskCompletionResponse,
+} from "../../types/api";
 import { BoardControls } from "./BoardControls";
 import {
   BOARD_STATUS_ORDER,
@@ -13,10 +19,15 @@ import {
   type BoardStatusFilter,
 } from "./boardFilters";
 import { RoomCard } from "./RoomCard";
+import { RoomDetailsPanel } from "./RoomDetailsPanel";
 import { useBoard } from "./useBoard";
 
 export interface HousekeepingBoardPageProps {
   loadBoard?: BoardLoader;
+  onCheckoutRoom?: (roomId: number) => Promise<CheckoutResponse>;
+  onLoadCleaners?: (signal?: AbortSignal) => Promise<Cleaner[]>;
+  onAssignCleaner?: (taskId: number, cleanerId: number) => Promise<CleaningTask>;
+  onCompleteTask?: (taskId: number) => Promise<TaskCompletionResponse>;
 }
 
 const SECTION_META: Record<
@@ -42,10 +53,15 @@ const SECTION_META: Record<
 
 export function HousekeepingBoardPage({
   loadBoard,
+  onCheckoutRoom,
+  onLoadCleaners,
+  onAssignCleaner,
+  onCompleteTask,
 }: HousekeepingBoardPageProps) {
   const { status, rooms, error, isRefreshing, refresh } = useBoard(loadBoard);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<BoardStatusFilter>("ALL");
+  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
 
   const roomsMatchingSearch = useMemo(
     () =>
@@ -75,6 +91,11 @@ export function HousekeepingBoardPage({
     [filteredRooms]
   );
 
+  const selectedRoom = useMemo(
+    () => rooms.find((room) => room.id === selectedRoomId) ?? null,
+    [rooms, selectedRoomId]
+  );
+
   const hasActiveFilters = searchQuery.trim() !== "" || statusFilter !== "ALL";
   const visibleStatuses: readonly RoomStatus[] =
     statusFilter === "ALL" ? BOARD_STATUS_ORDER : [statusFilter];
@@ -95,100 +116,148 @@ export function HousekeepingBoardPage({
         </p>
       </div>
 
-      <BoardControls
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
-        counts={counts}
-        hasActiveFilters={hasActiveFilters && filteredRooms.length > 0}
-        onResetFilters={resetFilters}
-        onRefresh={refresh}
-        isRefreshing={isRefreshing}
-        isInitialLoading={status === "loading"}
-      />
-
-      {status === "loading" ? (
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div
-          role="status"
-          aria-busy="true"
-          aria-label="Loading housekeeping board"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+          className={
+            selectedRoomId !== null
+              ? "hidden flex-col gap-6 lg:flex lg:min-w-0 lg:flex-1"
+              : "flex w-full flex-col gap-6"
+          }
         >
-          <span className="sr-only">Loading housekeeping board</span>
-          <SkeletonCard label="Loading dirty rooms" lines={3} />
-          <SkeletonCard label="Loading occupied rooms" lines={3} />
-          <SkeletonCard label="Loading ready rooms" lines={3} />
-        </div>
-      ) : null}
+          <BoardControls
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            counts={counts}
+            hasActiveFilters={hasActiveFilters && filteredRooms.length > 0}
+            onResetFilters={resetFilters}
+            onRefresh={() => void refresh()}
+            isRefreshing={isRefreshing}
+            isInitialLoading={status === "loading"}
+          />
 
-      {status === "error" && error ? (
-        <ErrorBanner
-          tone={error.isTimeout || error.isNetworkError ? "warning" : "error"}
-          title="Unable to load housekeeping board"
-          message={error.message}
-          code={error.code}
-          onRetry={refresh}
-          retrying={isRefreshing}
-        />
-      ) : null}
+          {status === "loading" ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-label="Loading housekeeping board"
+              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+            >
+              <span className="sr-only">Loading housekeeping board</span>
+              <SkeletonCard label="Loading dirty rooms" lines={3} />
+              <SkeletonCard label="Loading occupied rooms" lines={3} />
+              <SkeletonCard label="Loading ready rooms" lines={3} />
+            </div>
+          ) : null}
 
-      {status === "ready" && rooms.length === 0 ? (
-        <EmptyState
-          title="No rooms available"
-          description="No rooms are currently registered in Stillroom."
-          actionLabel="Refresh"
-          onAction={refresh}
-        />
-      ) : null}
+          {status === "error" && error ? (
+            <ErrorBanner
+              tone={
+                error.isTimeout || error.isNetworkError ? "warning" : "error"
+              }
+              title="Unable to load housekeeping board"
+              message={error.message}
+              code={error.code}
+              onRetry={() => void refresh()}
+              retrying={isRefreshing}
+            />
+          ) : null}
 
-      {status === "ready" && rooms.length > 0 && filteredRooms.length === 0 ? (
-        <EmptyState
-          title="No matching rooms"
-          description="No rooms match your current search or status filter."
-          actionLabel="Reset filters"
-          onAction={resetFilters}
-        />
-      ) : null}
+          {status === "ready" && rooms.length === 0 ? (
+            <EmptyState
+              title="No rooms available"
+              description="No rooms are currently registered in Stillroom."
+              actionLabel="Refresh"
+              onAction={() => void refresh()}
+            />
+          ) : null}
 
-      {status === "ready" && filteredRooms.length > 0 ? (
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {visibleStatuses.map((roomStatus) => {
-            const sectionRooms = groupedRooms[roomStatus];
-            const meta = SECTION_META[roomStatus];
-            const headingId = `board-section-${roomStatus.toLowerCase()}`;
+          {status === "ready" &&
+          rooms.length > 0 &&
+          filteredRooms.length === 0 ? (
+            <EmptyState
+              title="No matching rooms"
+              description="No rooms match your current search or status filter."
+              actionLabel="Reset filters"
+              onAction={resetFilters}
+            />
+          ) : null}
 
-            return (
-              <section
-                key={roomStatus}
-                aria-labelledby={headingId}
-                className={`flex flex-col gap-3 rounded-sr border border-sr-border bg-sr-muted/40 p-4 ${meta.accentClass}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h2
-                    id={headingId}
-                    className="sr-tabular font-headline text-sm font-semibold uppercase tracking-wide text-sr-ink"
+          {status === "ready" && filteredRooms.length > 0 ? (
+            <div
+              className={
+                selectedRoomId === null
+                  ? "grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3"
+                  : "grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3"
+              }
+            >
+              {visibleStatuses.map((roomStatus) => {
+                const sectionRooms = groupedRooms[roomStatus];
+                const meta = SECTION_META[roomStatus];
+                const headingId = `board-section-${roomStatus.toLowerCase()}`;
+
+                return (
+                  <section
+                    key={roomStatus}
+                    aria-labelledby={headingId}
+                    className={`flex flex-col gap-3 rounded-sr border border-sr-border bg-sr-muted/40 p-4 ${meta.accentClass}`}
                   >
-                    {meta.heading} ({sectionRooms.length})
-                  </h2>
-                </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2
+                        id={headingId}
+                        className="sr-tabular font-headline text-sm font-semibold uppercase tracking-wide text-sr-ink"
+                      >
+                        {meta.heading} ({sectionRooms.length})
+                      </h2>
+                    </div>
 
-                {sectionRooms.length === 0 ? (
-                  <p className="rounded-sr border border-sr-border bg-sr-surface p-4 text-sm text-sr-subtle">
-                    {meta.emptyMessage}
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {sectionRooms.map((room) => (
-                      <RoomCard key={room.id} room={room} />
-                    ))}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                    {sectionRooms.length === 0 ? (
+                      <p className="rounded-sr border border-sr-border bg-sr-surface p-4 text-sm text-sr-subtle">
+                        {meta.emptyMessage}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-3">
+                        {sectionRooms.map((room) => (
+                          <RoomCard
+                            key={room.id}
+                            room={room}
+                            isSelected={room.id === selectedRoomId}
+                            onSelect={setSelectedRoomId}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+
+        {selectedRoomId !== null ? (
+          <aside className="w-full lg:sticky lg:top-20 lg:w-[380px] lg:shrink-0">
+            {selectedRoom ? (
+              <RoomDetailsPanel
+                room={selectedRoom}
+                onClose={() => setSelectedRoomId(null)}
+                onRefreshBoard={refresh}
+                onCheckoutRoom={onCheckoutRoom}
+                onLoadCleaners={onLoadCleaners}
+                onAssignCleaner={onAssignCleaner}
+                onCompleteTask={onCompleteTask}
+              />
+            ) : status === "ready" ? (
+              <EmptyState
+                title="Selected room unavailable"
+                description="This room is no longer present on the housekeeping board."
+                actionLabel="Back to Board"
+                onAction={() => setSelectedRoomId(null)}
+              />
+            ) : null}
+          </aside>
+        ) : null}
+      </div>
     </div>
   );
 }

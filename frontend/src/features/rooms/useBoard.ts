@@ -10,7 +10,7 @@ export interface UseBoardResult {
   rooms: BoardRoomSummary[];
   error: ApiClientError | null;
   isRefreshing: boolean;
-  refresh: () => void;
+  refresh: () => Promise<void>;
 }
 
 function toBoardError(error: unknown): ApiClientError {
@@ -82,7 +82,7 @@ export function useBoard(loadBoard: BoardLoader = fetchBoard): UseBoardResult {
   }, [executeLoad]);
 
   const refresh = useCallback(() => {
-    void executeLoad(true);
+    return executeLoad(true);
   }, [executeLoad]);
 
   return {

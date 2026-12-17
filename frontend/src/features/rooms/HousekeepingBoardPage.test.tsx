@@ -308,7 +308,7 @@ describe("HousekeepingBoardPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "Confirm Checkout" }));
 
-    expect(await screen.findByText("CHECKOUT_CLEAN", { selector: "span" })).toBeInTheDocument();
+    expect(await within(details).findByText("CHECKOUT_CLEAN")).toBeInTheDocument();
     const dirtySection = screen.getByRole("region", { name: /Dirty/i });
     expect(within(dirtySection).getByText("Room 101")).toBeInTheDocument();
 
