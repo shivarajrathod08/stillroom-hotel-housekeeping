@@ -1,16 +1,20 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.domain.enums import RoomStatus, TaskStatus, TaskType
 
 
 class BoardCleanerSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
 
 
 class BoardActiveTaskSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     task_type: TaskType
     status: TaskStatus
@@ -18,6 +22,8 @@ class BoardActiveTaskSummary(BaseModel):
 
 
 class BoardRoomSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     room_number: str
     status: RoomStatus
