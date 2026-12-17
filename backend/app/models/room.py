@@ -43,6 +43,10 @@ class Room(Base):
         index=True,
     )
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_booking_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

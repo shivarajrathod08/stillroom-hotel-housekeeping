@@ -38,3 +38,13 @@ class CleaningPreference(str, Enum):
     SKIP_CLEANING = "SKIP_CLEANING"
     NO_PREFERENCE = "NO_PREFERENCE"
     UNCLEAR = "UNCLEAR"
+
+
+class BookingEventType(str, Enum):
+    CHECK_IN = "CHECK_IN"
+    CHECK_OUT = "CHECK_OUT"
+
+
+class BookingEventStatus(str, Enum):
+    APPLIED = "APPLIED"
+    IGNORED_STALE = "IGNORED_STALE"
