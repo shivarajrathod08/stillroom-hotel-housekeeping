@@ -12,6 +12,7 @@ from app.repositories.room_repository import RoomRepository
 from app.schemas.error import ErrorResponse
 from app.schemas.guest_request import (
     CreateGuestRequestRequest,
+    GuestRequestDecisionRequest,
     GuestRequestListResponse,
     GuestRequestResponse,
     GuestRequestReviewRequest,
@@ -130,8 +131,38 @@ def interpret_guest_request(
 
 
 @router.post(
+    "/{request_id}/decision",
+    response_model=GuestRequestResponse,
+    summary="Record Staff Decision",
+    description="Record an explicit staff decision (APPROVE, REJECT, or NEEDS_CLARIFICATION) for a guest request without triggering automatic room or task changes.",
+    responses={
+        400: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def decide_guest_request(
+    request_id: Annotated[int, Path(gt=0)],
+    payload: GuestRequestDecisionRequest,
+    service: GuestRequestService = Depends(get_guest_request_service),
+) -> GuestRequestResponse:
+    guest_request = service.decide_guest_request(
+        request_id=request_id,
+        decision=payload.decision,
+        clarification_question=payload.clarification_question,
+        staff_notes=payload.staff_notes,
+    )
+    return GuestRequestResponse.model_validate(guest_request)
+
+
+@router.post(
     "/{request_id}/review",
     response_model=GuestRequestResponse,
+    summary="Mark Request Reviewed (Legacy)",
+    description="Legacy manual review endpoint preserved for backward compatibility. Use POST /decision for structured APPROVE, REJECT, or NEEDS_CLARIFICATION decisions.",
     responses={
         400: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
