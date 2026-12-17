@@ -11,8 +11,16 @@ class Base(DeclarativeBase):
     pass
 
 
+def normalize_database_url(database_url: str) -> str:
+    if database_url.startswith("postgres://"):
+        return f"postgresql+psycopg://{database_url[len('postgres://'):]}"
+    if database_url.startswith("postgresql://"):
+        return f"postgresql+psycopg://{database_url[len('postgresql://'):]}"
+    return database_url
+
+
 def create_db_engine(database_url: str | None = None) -> Engine:
-    url = database_url or get_settings().database_url
+    url = normalize_database_url(database_url or get_settings().database_url)
     return create_engine(url, pool_pre_ping=True)
 
 

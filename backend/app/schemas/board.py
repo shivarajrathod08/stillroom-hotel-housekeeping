@@ -2,7 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict
 
-from app.domain.enums import RoomStatus, TaskStatus, TaskType
+from app.domain.enums import ArrivalPriority, RoomStatus, TaskStatus, TaskType
 
 
 class BoardCleanerSummary(BaseModel):
@@ -28,6 +28,7 @@ class BoardRoomSummary(BaseModel):
     room_number: str
     status: RoomStatus
     arrival_date: date | None
+    arrival_priority: ArrivalPriority | None
     active_task: BoardActiveTaskSummary | None
 
 

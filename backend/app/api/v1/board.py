@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.repositories.room_repository import RoomRepository
 from app.schemas.board import BoardResponse, BoardRoomSummary
@@ -11,7 +12,11 @@ router = APIRouter(prefix="/board", tags=["board"])
 
 
 def get_board_service(db: Session = Depends(get_db)) -> BoardService:
-    return BoardService(RoomRepository(db))
+    settings = get_settings()
+    return BoardService(
+        RoomRepository(db),
+        hotel_timezone=settings.hotel_timezone,
+    )
 
 
 @router.get(
